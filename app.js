@@ -47,10 +47,10 @@ function onMessage(msg) {
   if (race && phase === 'running') handle(race.crossing(m.address, m.ts));
   else if (phase === 'idle' && !cfg.drivers[m.address].active) { cfg.drivers[m.address].active = true; persist(); renderGrid(); }
 }
-async function connect(demo) {
+async function connect(demo, all) {
   if (link) link.close();
   link = demo ? new DemoLink(onMessage, onState, () => (race ? race.drivers.map((d) => d.address) : [])) : new BleLink(onMessage, onState);
-  try { await link.connect(); } catch (e) {
+  try { await link.connect(all); } catch (e) {
     link.close(); link = null;
     if (e.name !== 'NotFoundError') $('#hint').textContent = 'Verbindung fehlgeschlagen: ' + e.message;
   }
@@ -111,6 +111,7 @@ $('#track').addEventListener('input', (e) => { cfg.track = e.target.value; persi
 $('#useCu').checked = cfg.useCu;
 $('#useCu').addEventListener('change', (e) => { cfg.useCu = e.target.checked; persist(); });
 $('#btnBle').addEventListener('click', () => connect(false));
+$('#btnAll').addEventListener('click', () => connect(false, true));
 $('#btnDemo').addEventListener('click', () => connect(true));
 $('#hint').textContent = BleLink.supported()
   ? 'Jedes Auto, das über die Linie fährt, meldet sich hier selbst an.'

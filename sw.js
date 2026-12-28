@@ -1,5 +1,5 @@
 // Offline-Betrieb: erst aus dem Netz (damit Updates sofort ankommen), sonst aus dem Zwischenspeicher
-const CACHE = 'carrera-timing-v1';
+const CACHE = 'carrera-timing-v2';
 const FILES = ['./', 'index.html', 'style.css', 'core.js', 'link.js', 'app.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));

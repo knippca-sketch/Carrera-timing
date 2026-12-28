@@ -12,10 +12,9 @@ class BleLink {
     Object.assign(this, { onMessage, onState, queue: [], alive: false, demo: false, waiter: null });
   }
   static supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
-  async connect() {
-    this.device = await navigator.bluetooth.requestDevice({
-      filters: [{ name: 'Control_Unit' }, { services: [SERVICE] }], optionalServices: [SERVICE],
-    });
+  async connect(all) {
+    const search = all ? { acceptAllDevices: true } : { filters: [{ name: 'Control_Unit' }, { services: [SERVICE] }] };
+    this.device = await navigator.bluetooth.requestDevice({ ...search, optionalServices: [SERVICE] });
     this.device.addEventListener('gattserverdisconnected', () => this.lost());
     this.alive = true;
     await this.open();
