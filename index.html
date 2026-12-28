@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0b12">
+<title>Carrera Timing</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><i></i>CARRERA <b>TIMING</b></div>
+  <nav>
+    <button data-view="setup" class="on">Fahrerlager</button>
+    <button data-view="history">Archiv</button>
+  </nav>
+  <span id="state" class="pill">Nicht verbunden</span>
+</header>
+
+<main id="setup">
+  <section id="connect">
+    <button id="btnBle" class="primary">Bahn verbinden</button>
+    <button id="btnDemo">Demo ohne Bahn</button>
+    <p id="hint"></p>
+  </section>
+  <section id="grid"></section>
+  <section id="options">
+    <div class="seg"><button data-mode="laps" class="on">Runden</button><button data-mode="time">Zeit</button></div>
+    <div class="step"><button data-step="-1">−</button><output id="target"></output><button data-step="1">+</button></div>
+    <label>Strecke <input id="track" maxlength="30" placeholder="z. B. Weihnachtsbaum-GP"></label>
+    <label class="check"><input type="checkbox" id="useCu" checked> Startampel der Bahn mitsteuern</label>
+    <button id="btnStart" class="primary big">Rennen starten</button>
+  </section>
+</main>
+
+<main id="race" hidden>
+  <div id="raceHead">
+    <div><small id="rcLabel">RUNDE</small><strong id="rcValue">0</strong></div>
+    <div id="fastest"><small>SCHNELLSTE RUNDE</small><strong id="flValue">–</strong><span id="flName"></span></div>
+    <div class="ctrl"><button id="btnPause">Pause</button><button id="btnStop">Beenden</button></div>
+  </div>
+  <div class="row head"><span>POS</span><span></span><span>FAHRER</span><span>RUNDE</span><span>LETZTE</span><span>BESTE</span><span>ABSTAND</span></div>
+  <div id="tower"></div>
+  <div id="banner" hidden></div>
+  <div id="lights" hidden><div class="lamps"><i></i><i></i><i></i><i></i><i></i></div><p id="lightText"></p>
+    <div class="ctrl"><button id="btnGo">Sofort los</button><button id="btnCancel">Abbrechen</button></div></div>
+</main>
+
+<main id="result" hidden></main>
+<main id="history" hidden></main>
+
+<script src="core.js"></script>
+<script src="link.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
