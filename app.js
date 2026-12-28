@@ -9,7 +9,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { alert('Speichern nicht möglich. Bitte im Archiv exportieren und alte Rennen löschen.'); return false; } };
 
 const cfg = Object.assign({
-  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '', clips: true, natural: true,
+  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '', clips: true, natural: true, hall: 'wenig',
   drivers: COLORS.map((color, i) => ({ address: i, name: '', car: '', color, photo: '', active: false })),
 }, load('ct.cfg', {}));
 const persist = () => save('ct.cfg', cfg);
@@ -126,16 +126,16 @@ $('#demoLanes').addEventListener('change', (e) => { if (link && link.demo) link.
 $('#useCu').checked = cfg.useCu;
 $('#useCu').addEventListener('change', (e) => { cfg.useCu = e.target.checked; persist(); });
 function syncSound() {
-  Sound.natural = cfg.natural; Sound.clips = cfg.clips; Sound.voice = cfg.voice; Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
+  Sound.hall = $('#hall').value = cfg.hall; Sound.natural = cfg.natural; Sound.clips = cfg.clips; Sound.voice = cfg.voice; Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
   $('#sounds').checked = cfg.sounds; $('#speech').checked = cfg.speech;
   $('#btnMute').textContent = cfg.sounds || cfg.speech ? '🔊' : '🔇';
 }
-const sample = (delay) => { const n = nameOf(cfg.drivers.find((d) => d.active) || cfg.drivers[0]); Sound.say(TEST, true, delay, ['fastest', '@' + n, '#5480']); };
+const sample = (delay) => { const n = nameOf(cfg.drivers.find((d) => d.active) || cfg.drivers[0]); Sound.say(TEST, true, delay, ['fastest', '@' + n, '#4650']); };
 const TEST = 'Schnellste Runde! Und jetzt geht es in die letzte Kurve.';
 function fillVoices() {
   const all = Sound.voices(), el = $('#voice');
   el.hidden = false;
-  el.innerHTML = '<option value="natural">Thorsten · Natürlich</option>' + all.map((v) => `<option value="${esc(v.voiceURI)}">${esc(v.name.replace(/\s*\((premium|enhanced|erweitert)\)/i, ''))} · ${Sound.quality(v)}</option>`).join('');
+  el.innerHTML = '<option value="natural">Streckensprecher</option>' + all.map((v) => `<option value="${esc(v.voiceURI)}">${esc(v.name.replace(/\s*\((premium|enhanced|erweitert)\)/i, ''))} · ${Sound.quality(v)}</option>`).join('');
   if (cfg.natural) el.value = 'natural';
   else el.value = all.some((v) => v.voiceURI === cfg.voice) ? cfg.voice : all[0] ? all[0].voiceURI : '';
 }
@@ -145,6 +145,7 @@ if (window.speechSynthesis) {
   if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', fillVoices);
   setTimeout(fillVoices, 1200);
 }
+$('#hall').addEventListener('change', (e) => { cfg.hall = e.target.value; persist(); syncSound(); sample(0); });
 $('#voice').addEventListener('change', (e) => {
   cfg.natural = e.target.value === 'natural';
   if (!cfg.natural) cfg.voice = e.target.value;
@@ -306,7 +307,7 @@ function announce(ev) {
     if (race.mode === 'laps' && race.target > 1 && ev.d === lead && ev.d.laps === race.target - 1 && !said.last) {
       said.last = true;
       Sound.play('last');
-      Sound.say(race.drivers.length > 1 ? `Letzte Runde! ${lead.name} liegt vorn!` : 'Letzte Runde!', true, 500, race.drivers.length > 1 ? ['last', '@' + lead.name, 'ahead'] : ['last']);
+      Sound.say(race.drivers.length > 1 ? `Letzte Runde! ${lead.name} ist in Führung!` : 'Letzte Runde!', true, 500, race.drivers.length > 1 ? ['last', '@' + lead.name, 'ahead'] : ['last']);
       return;
     }
   }
@@ -511,7 +512,7 @@ function studioNames() {
 }
 function studioGroups() {
   const g = Clips.GROUPS.map(([title_, l]) => [title_, l.map(([id, text, hint]) => ({ id, text, hint }))]);
-  g.splice(2, 0, ['Fahrernamen', studioNames().map((n) => ({ id: Clips.nameId(n), text: n, hint: Voice.knows(n) ? 'Für diesen Namen gibt es schon eine fertige Stimme. Aufnehmen ist freiwillig.' : 'Diesen Namen kennt Thorsten noch nicht. Nur den Namen sprechen, fröhlich und mit Schwung.', miss: !Voice.knows(n) }))]);
+  g.splice(2, 0, ['Fahrernamen', studioNames().map((n) => ({ id: Clips.nameId(n), text: n, hint: Voice.knows(n) ? 'Für diesen Namen gibt es schon eine fertige Stimme. Aufnehmen ist freiwillig.' : 'Diesen Namen kennt der Streckensprecher noch nicht. Nur den Namen sprechen, fröhlich und mit Schwung.', miss: !Voice.knows(n) }))]);
   return g;
 }
 function renderStudio() {

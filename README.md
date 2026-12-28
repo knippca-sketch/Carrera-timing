@@ -29,8 +29,8 @@ im Archiv kann man sie als Datei sichern. Tipp: Am iPad die automatische Sperre 
 - **Ton:** Soundeffekte und Sprachansagen lassen sich im Fahrerlager und im Rennen abschalten.
 
 - **Eigene Ansagen:** Unter „🎙 Eigene Ansagen“ kann man die Sätze selbst einsprechen. Was fehlt, spricht die gewählte Stimme.
-- **Fertige Stimme:** Die Dateien in `voice/` sind mit [Piper](https://github.com/OHF-Voice/piper1-gpl) und der Stimme
-  [Thorsten](https://github.com/thorstenMueller/Thorsten-Voice) (CC0) von Thorsten Müller erzeugt.
+- **Streckensprecher:** Die Dateien in `stimme/` sind **künstlich erzeugt**, mit
+  [Supertonic 3](https://github.com/supertone-inc/supertonic) (Modell unter OpenRAIL-M). Kein echter Sprecher.
 
 ## Entwicklung
 `node test.js` prüft Protokoll und Rennlogik. Das Protokoll stammt aus

@@ -1,7 +1,7 @@
 /* Soundeffekte (im Browser erzeugt, keine Dateien) und Sprachansagen. */
 (function () {
 'use strict';
-const S = { sounds: true, speech: true, voice: '', clips: true, natural: true };
+const S = { sounds: true, speech: true, voice: '', clips: true, natural: true, hall: 'wenig' };
 let ctx = null, keep = null, busy = 0;
 function unlock() {
   try {
@@ -49,27 +49,52 @@ function voices() {
 }
 const quality = (v) => ['Premium', 'Erweitert'][score(v)] || (score(v) === 9 ? 'Roboter' : 'Standard');
 const voice = () => { const all = voices(); return all.find((v) => v.voiceURI === S.voice) || all[0]; };
-let run = 0, src = null;
-function playBuffer(b) {
-  return new Promise((done) => {
-    src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination);
-    src.onended = done; src.start();
-    setTimeout(done, b.duration * 1000 + 400);                // falls onended ausbleibt
-  });
+let run = 0, live = [], bus = null;
+/* Hall wie aus Streckenlautsprechern: drei kurze Echos, live gemischt und im Fahrerlager einstellbar */
+const HALL = { aus: 0, wenig: 0.45, mittel: 1, viel: 1.8 };
+function output() {
+  if (!bus || bus.context !== ctx) {
+    bus = ctx.createGain(); bus.connect(ctx.destination);
+    bus.taps = [[0.07, 0.22], [0.145, 0.14], [0.23, 0.08]].map(([t, level]) => {
+      const d = ctx.createDelay(0.5), g = ctx.createGain();
+      d.delayTime.value = t; bus.connect(d); d.connect(g); g.connect(ctx.destination);
+      return { g, level };
+    });
+  }
+  bus.taps.forEach((x) => { x.g.gain.value = x.level * (HALL[S.hall] ?? HALL.wenig); });
+  return bus;
 }
-function playClip(pcm) {
-  unlock();
-  if (!ctx) return Promise.resolve();
+/* Stille am Anfang und Ende (entsteht beim Komprimieren) überspringen */
+function edges(b) {
+  if (!b.cut) {
+    const d = b.getChannelData(0); let a = 0, z = d.length - 1;
+    while (a < z && Math.abs(d[a]) < 0.012) a++;
+    while (z > a && Math.abs(d[z]) < 0.012) z--;
+    const pad = Math.round(b.sampleRate * 0.008);
+    a = Math.max(0, a - pad); z = Math.min(d.length, z + pad);
+    b.cut = { from: a / b.sampleRate, len: Math.max(0.03, (z - a) / b.sampleRate) };
+  }
+  return b.cut;
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/* Startet b genau zur Zeit at (Uhr des Audiosystems) und liefert, wann es endet */
+function schedule(b, at) {
+  const c = edges(b), t = Math.max(at, ctx.currentTime + 0.03), n = ctx.createBufferSource();
+  n.buffer = b; n.connect(output()); n.start(t, c.from, c.len);
+  live.push(n); n.onended = () => { live = live.filter((x) => x !== n); };
+  return t + c.len;
+}
+function pcmBuffer(pcm) {
   const b = ctx.createBuffer(1, pcm.length, Clips.RATE), d = b.getChannelData(0);
   for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
-  return playBuffer(b);
+  return b;
 }
-async function playFile(p) {
+async function fetchPart(p) {
+  if (p.text && !p.file) return null;
   unlock();
-  try {
-    const b = await Promise.race([Voice.load(p.file), new Promise((_, no) => setTimeout(no, 2500))]);
-    return { b };
-  } catch (e) { return { text: p.text }; }
+  if (!ctx) return null;
+  if (p.pcm) return pcmBuffer(p.pcm);
+  try { return await Promise.race([Voice.load(p.file), new Promise((_, no) => setTimeout(no, 4000))]); } catch (e) { return null; }
 }
 function speak(text) {
   return new Promise((done) => {
@@ -98,7 +123,7 @@ function plan(text, parts) {
 }
 function stop() {
   run++; clearTimeout(say.timer); busy = 0;
-  if (src) { try { src.stop(); } catch (e) { /* schon zu Ende */ } src = null; }
+  live.forEach((n) => { try { n.stop(); } catch (e) { /* schon zu Ende */ } }); live = [];
   if (window.speechSynthesis) speechSynthesis.cancel();
 }
 /* wichtig = laufende Ansage abbrechen; sonst entfällt die Ansage, wenn gerade gesprochen wird */
@@ -106,19 +131,24 @@ function say(text, important, delay = 0, parts = null) {
   if (!S.speech) return false;
   if (!important && Date.now() < busy) return false;
   if (important) stop();
-  const me = ++run, list = plan(text, parts);
+  const me = ++run, list = plan(text, parts), loads = list.map(fetchPart);   // alles sofort laden
   busy = Date.now() + delay + 20000;
   say.timer = setTimeout(async () => {
-    for (const p of list) {
-      const f = p.file ? await playFile(p) : null;
+    let at = 0;                                                             // Ende des letzten Teils
+    for (let i = 0; i < list.length; i++) {
+      const b = await loads[i];
       if (me !== run) return;
-      if (f && f.b) await playBuffer(f.b);
-      else await (p.pcm ? playClip(p.pcm) : speak(p.text));
+      if (b) { at = schedule(b, at) + (list[i].gap || 0.02); continue; }
+      if (ctx && at > ctx.currentTime) await wait((at - ctx.currentTime) * 1000);
+      if (me !== run) return;
+      await speak(list[i].text || '');
+      if (me !== run) return;
     }
+    if (ctx && at > ctx.currentTime) await wait((at - ctx.currentTime) * 1000);
     if (me === run) busy = 0;
   }, Math.max(60, delay));
   return true;
 }
 if (window.speechSynthesis) speechSynthesis.getVoices();
-window.Sound = Object.assign(S, { play, say, hush: stop, voices, quality, playClip: (pcm) => { stop(); return playClip(pcm); }, context: () => { unlock(); return ctx; } });
+window.Sound = Object.assign(S, { play, say, hush: stop, voices, quality, playClip: (pcm) => { stop(); unlock(); if (ctx) schedule(pcmBuffer(pcm), 0); }, context: () => { unlock(); return ctx; } });
 })();

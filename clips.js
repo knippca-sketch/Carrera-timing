@@ -8,7 +8,7 @@ const GROUPS = [
     ['fastest', 'Neue schnellste Runde!', 'Begeistert. Danach folgt der Name.'],
     ['lead', 'übernimmt die Führung!', 'Aufgeregt. Davor kommt der Name, also mitten im Satz einsteigen.'],
     ['last', 'Letzte Runde!', 'Laut und dramatisch.'],
-    ['ahead', 'liegt vorn!', 'Davor kommt der Name.'],
+    ['ahead', 'ist in Führung!', 'Davor kommt der Name.'],
     ['win', 'gewinnt das Rennen!', 'Jubelnd. Davor kommt der Name.'],
     ['goal', 'ist im Ziel!', 'Davor kommt der Name. Nur wenn einer allein fährt.'],
     ['minute', 'Noch eine Minute!', 'Drängend.'],

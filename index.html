@@ -8,7 +8,7 @@
 <title>Carrera Timing</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header>
@@ -27,7 +27,7 @@
     <button id="btnBle" class="primary">Bahn verbinden</button>
     <button id="btnAll">Alle Geräte suchen</button>
     <button id="btnDemo">Demo ohne Bahn</button>
-    <p id="hint"></p><small style="color:var(--dim)">Version 8</small>
+    <p id="hint"></p><small style="color:var(--dim)">Version 9</small>
   </section>
   <section id="grid"></section>
   <section id="options">
@@ -39,6 +39,7 @@
     <label class="check"><input type="checkbox" id="sounds"> Soundeffekte</label>
     <label class="check"><input type="checkbox" id="speech"> Sprachansagen</label>
     <select id="voice" aria-label="Stimme" hidden></select>
+    <label class="check">Hall <select id="hall"><option value="aus">aus</option><option value="wenig">wenig</option><option value="mittel">mittel</option><option value="viel">viel</option></select></label>
     <button id="btnStudio" class="toggle">🎙 Eigene Ansagen</button>
     <button id="btnSound" class="toggle">Ton testen</button>
     <button id="btnStart" class="primary big">Rennen starten</button>
@@ -64,12 +65,12 @@
 <main id="cups" hidden></main>
 <main id="studio" hidden></main>
 
-<script src="core.js?v=8"></script>
-<script src="link.js?v=8"></script>
-<script src="clips.js?v=8"></script>
-<script src="voice.js?v=8"></script>
-<script src="sound.js?v=8"></script>
-<script src="cup.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="core.js?v=9"></script>
+<script src="link.js?v=9"></script>
+<script src="clips.js?v=9"></script>
+<script src="voice.js?v=9"></script>
+<script src="sound.js?v=9"></script>
+<script src="cup.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
