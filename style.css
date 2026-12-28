@@ -89,3 +89,4 @@ th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
 .booth{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:16px 20px;margin:14px 0 18px;text-align:center}.booth.live{border-color:var(--red);box-shadow:0 0 24px rgba(225,6,0,.45)}
 .booth strong{display:block;font-size:36px;font-style:italic;line-height:1.2;margin:8px 0}.booth .actions{justify-content:center}.booth p{min-height:1.3em}
 .chip.has{border-color:var(--green)}.chip.cur{background:var(--red);border-color:var(--red)}
+.chip.miss{border-color:#ffd000}

@@ -28,7 +28,9 @@ im Archiv kann man sie als Datei sichern. Tipp: Am iPad die automatische Sperre 
   Rennen an, wer welchen Regler bekommt, und verteilt die Regler ausgeglichen. Es fahren immer zwei gegeneinander.
 - **Ton:** Soundeffekte und Sprachansagen lassen sich im Fahrerlager und im Rennen abschalten.
 
-- **Eigene Ansagen:** Unter „🎙 Eigene Ansagen“ kann man die Sätze selbst einsprechen. Fehlende spricht die Computerstimme.
+- **Eigene Ansagen:** Unter „🎙 Eigene Ansagen“ kann man die Sätze selbst einsprechen. Was fehlt, spricht die gewählte Stimme.
+- **Fertige Stimme:** Die Dateien in `voice/` sind mit [Piper](https://github.com/OHF-Voice/piper1-gpl) und der Stimme
+  [Thorsten](https://github.com/thorstenMueller/Thorsten-Voice) (CC0) von Thorsten Müller erzeugt.
 
 ## Entwicklung
 `node test.js` prüft Protokoll und Rennlogik. Das Protokoll stammt aus

@@ -9,7 +9,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { alert('Speichern nicht möglich. Bitte im Archiv exportieren und alte Rennen löschen.'); return false; } };
 
 const cfg = Object.assign({
-  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '', clips: true,
+  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '', clips: true, natural: true,
   drivers: COLORS.map((color, i) => ({ address: i, name: '', car: '', color, photo: '', active: false })),
 }, load('ct.cfg', {}));
 const persist = () => save('ct.cfg', cfg);
@@ -126,30 +126,37 @@ $('#demoLanes').addEventListener('change', (e) => { if (link && link.demo) link.
 $('#useCu').checked = cfg.useCu;
 $('#useCu').addEventListener('change', (e) => { cfg.useCu = e.target.checked; persist(); });
 function syncSound() {
-  Sound.clips = cfg.clips; Sound.voice = cfg.voice; Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
+  Sound.natural = cfg.natural; Sound.clips = cfg.clips; Sound.voice = cfg.voice; Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
   $('#sounds').checked = cfg.sounds; $('#speech').checked = cfg.speech;
   $('#btnMute').textContent = cfg.sounds || cfg.speech ? '🔊' : '🔇';
 }
+const sample = (delay) => { const n = nameOf(cfg.drivers.find((d) => d.active) || cfg.drivers[0]); Sound.say(TEST, true, delay, ['fastest', '@' + n, '#5480']); };
 const TEST = 'Schnellste Runde! Und jetzt geht es in die letzte Kurve.';
 function fillVoices() {
   const all = Sound.voices(), el = $('#voice');
-  el.hidden = !all.length;
-  el.innerHTML = all.map((v) => `<option value="${esc(v.voiceURI)}">${esc(v.name.replace(/\s*\((premium|enhanced|erweitert)\)/i, ''))} · ${Sound.quality(v)}</option>`).join('');
-  el.value = all.some((v) => v.voiceURI === cfg.voice) ? cfg.voice : all[0] ? all[0].voiceURI : '';
+  el.hidden = false;
+  el.innerHTML = '<option value="natural">Thorsten · Natürlich</option>' + all.map((v) => `<option value="${esc(v.voiceURI)}">${esc(v.name.replace(/\s*\((premium|enhanced|erweitert)\)/i, ''))} · ${Sound.quality(v)}</option>`).join('');
+  if (cfg.natural) el.value = 'natural';
+  else el.value = all.some((v) => v.voiceURI === cfg.voice) ? cfg.voice : all[0] ? all[0].voiceURI : '';
 }
 fillVoices();
+Voice.ready.then(() => { if (!$('#studio').hidden && !studio.rec) renderStudio(); });
 if (window.speechSynthesis) {
   if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', fillVoices);
   setTimeout(fillVoices, 1200);
 }
-$('#voice').addEventListener('change', (e) => { cfg.voice = Sound.voice = e.target.value; persist(); Sound.say(TEST, true); });
+$('#voice').addEventListener('change', (e) => {
+  cfg.natural = e.target.value === 'natural';
+  if (!cfg.natural) cfg.voice = e.target.value;
+  persist(); syncSound(); sample(0);
+});
 for (const k of ['sounds', 'speech']) $('#' + k).addEventListener('change', (e) => { cfg[k] = e.target.checked; persist(); syncSound(); });
 $('#btnMute').addEventListener('click', () => {
   const on = !(cfg.sounds || cfg.speech);
   cfg.sounds = cfg.speech = on; persist(); syncSound();
   if (!on) Sound.hush();
 });
-$('#btnSound').addEventListener('click', () => { Sound.play('fastest'); fillVoices(); Sound.say(TEST, true, 600); });
+$('#btnSound').addEventListener('click', () => { Sound.play('fastest'); fillVoices(); sample(600); });
 syncSound();
 $('#btnBle').addEventListener('click', () => connect(false));
 $('#btnAll').addEventListener('click', () => connect(false, true));
@@ -228,6 +235,7 @@ async function startRace(opts, entries, cup) {
   race.said = {};
   lastKey = '';
   Sound.hush();
+  if (cfg.speech && cfg.natural) Voice.preload(entries.map((e) => e.name));
   $('#tower').innerHTML = '';
   $('#btnPause').textContent = 'Pause';
   show('race');
@@ -280,7 +288,8 @@ function banner(text, stay) {
   b.textContent = text; b.hidden = false;
   if (!stay) bannerTimer = setTimeout(() => { b.hidden = true; }, 2500);
 }
-const spoken = (ms) => (ms / 1000).toFixed(2).replace('.', ',');
+/* Dezimalstellen einzeln: 4.65 -> "4 Komma 6, 5" */
+const spoken = (ms) => { const [s, h] = (ms / 1000).toFixed(2).split('.'); return `${s} Komma ${h[0]}, ${h[1]}`; };
 /* Höchstens ein Ton und eine Ansage je Überfahrt, das Wichtigste zuerst */
 function announce(ev) {
   if (ev.type !== 'lap') return;
@@ -301,7 +310,7 @@ function announce(ev) {
       return;
     }
   }
-  if (ev.fastest && ev.d.laps > 1) { Sound.play('fastest'); Sound.say(`Schnellste Runde, ${ev.d.name}: ${spoken(ev.t)}`, false, 450, ['fastest', '@' + ev.d.name]); }
+  if (ev.fastest && ev.d.laps > 1) { Sound.play('fastest'); Sound.say(`Schnellste Runde, ${ev.d.name}: ${spoken(ev.t)}`, false, 450, ['fastest', '@' + ev.d.name, '#' + ev.t]); }
   else if (ev.personal && ev.d.laps > 1) Sound.play('personal');
   if (race.mode !== 'free' && before != null && before !== lead.address) Sound.say(`${lead.name} übernimmt die Führung!`, false, 200, ['@' + lead.name, 'lead']);
 }
@@ -502,7 +511,7 @@ function studioNames() {
 }
 function studioGroups() {
   const g = Clips.GROUPS.map(([title_, l]) => [title_, l.map(([id, text, hint]) => ({ id, text, hint }))]);
-  g.splice(2, 0, ['Fahrernamen', studioNames().map((n) => ({ id: Clips.nameId(n), text: n, hint: 'Nur den Namen, fröhlich und mit Schwung.' }))]);
+  g.splice(2, 0, ['Fahrernamen', studioNames().map((n) => ({ id: Clips.nameId(n), text: n, hint: Voice.knows(n) ? 'Für diesen Namen gibt es schon eine fertige Stimme. Aufnehmen ist freiwillig.' : 'Diesen Namen kennt Thorsten noch nicht. Nur den Namen sprechen, fröhlich und mit Schwung.', miss: !Voice.knows(n) }))]);
   return g;
 }
 function renderStudio() {
@@ -515,8 +524,8 @@ function renderStudio() {
       <div class="actions">${mic ? `<button class="primary big" style="margin:0" data-s="rec">${studio.rec ? '■ Stopp' : has ? '● Neu aufnehmen' : '● Aufnehmen'}</button>` : ''}
       ${studio.rec ? '' : `<button data-s="play" ${has ? '' : 'disabled'}>▶ Anhören</button><button data-s="next">Weiter ›</button><button class="toggle" data-s="file">Datei laden</button>${has ? '<button class="toggle" data-s="del">Löschen</button>' : ''}`}</div>
       <input type="file" id="clipFile" accept="audio/*,.m4a,.mp3,.wav" hidden><p>${esc(studio.note || (mic ? '' : 'Dieser Browser gibt das Mikrofon nicht frei. Nehmt die Sätze mit „Sprachmemos“ auf, sichert sie in „Dateien“ und tippt auf „Datei laden“.'))}</p></div>
-    ${groups.map(([t, l]) => `<small>${t.toUpperCase()}</small><div class="chips" style="margin-bottom:12px">${l.map((x) => `<button class="chip ${x.id === cur.id ? 'cur' : ''} ${Clips.has(x.id) ? 'has' : ''}" data-clip="${esc(x.id)}">${Clips.has(x.id) ? '✓ ' : ''}${esc(x.text)}</button>`).join('')}${t === 'Fahrernamen' ? '<button class="chip" data-s="name">+ Name</button>' : ''}</div>`).join('')}
-    <p class="dim">Was fehlt, spricht weiter die Computerstimme. Sichern könnt ihr die Aufnahmen im Archiv mit „Sicherung exportieren“.</p>`;
+    ${groups.map(([t, l]) => `<small>${t.toUpperCase()}</small><div class="chips" style="margin-bottom:12px">${l.map((x) => `<button class="chip ${x.id === cur.id ? 'cur' : ''} ${Clips.has(x.id) ? 'has' : x.miss ? 'miss' : ''}" data-clip="${esc(x.id)}">${Clips.has(x.id) ? '✓ ' : ''}${esc(x.text)}</button>`).join('')}${t === 'Fahrernamen' ? '<button class="chip" data-s="name">+ Name</button>' : ''}</div>`).join('')}
+    <p class="dim">Was ihr nicht aufnehmt, spricht die gewählte Stimme. Gelb umrandete Namen fehlen dort noch. Sichern könnt ihr die Aufnahmen im Archiv mit „Sicherung exportieren“.</p>`;
 }
 async function keepClip(id, label, blob) {
   const ctx = Sound.context();

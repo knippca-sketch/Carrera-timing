@@ -1,7 +1,7 @@
 /* Soundeffekte (im Browser erzeugt, keine Dateien) und Sprachansagen. */
 (function () {
 'use strict';
-const S = { sounds: true, speech: true, voice: '', clips: true };
+const S = { sounds: true, speech: true, voice: '', clips: true, natural: true };
 let ctx = null, keep = null, busy = 0;
 function unlock() {
   try {
@@ -50,16 +50,26 @@ function voices() {
 const quality = (v) => ['Premium', 'Erweitert'][score(v)] || (score(v) === 9 ? 'Roboter' : 'Standard');
 const voice = () => { const all = voices(); return all.find((v) => v.voiceURI === S.voice) || all[0]; };
 let run = 0, src = null;
-function playClip(pcm) {
+function playBuffer(b) {
   return new Promise((done) => {
-    unlock();
-    if (!ctx) { done(); return; }
-    const b = ctx.createBuffer(1, pcm.length, Clips.RATE), d = b.getChannelData(0);
-    for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
     src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination);
     src.onended = done; src.start();
-    setTimeout(done, pcm.length / Clips.RATE * 1000 + 400);   // falls onended ausbleibt
+    setTimeout(done, b.duration * 1000 + 400);                // falls onended ausbleibt
   });
+}
+function playClip(pcm) {
+  unlock();
+  if (!ctx) return Promise.resolve();
+  const b = ctx.createBuffer(1, pcm.length, Clips.RATE), d = b.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+  return playBuffer(b);
+}
+async function playFile(p) {
+  unlock();
+  try {
+    const b = await Promise.race([Voice.load(p.file), new Promise((_, no) => setTimeout(no, 2500))]);
+    return { b };
+  } catch (e) { return { text: p.text }; }
 }
 function speak(text) {
   return new Promise((done) => {
@@ -75,9 +85,10 @@ function speak(text) {
 }
 /* parts: Kennungen aus clips.js oder '@Name'. Gibt es keinen der festen Sätze als Aufnahme, spricht die Computerstimme text. */
 function plan(text, parts) {
-  if (!parts || !S.clips || !parts.some((p) => p[0] !== '@' && Clips.has(p))) return [{ text }];
+  if (parts && S.natural) return Voice.plan(parts, S.clips);
+  if (!parts || !S.clips || !parts.some((p) => !'@#'.includes(p[0]) && Clips.has(p))) return [{ text }];
   const out = [];
-  for (const p of parts) {
+  for (const p of parts.filter((x) => x[0] !== '#')) {
     const clip = Clips.get(p[0] === '@' ? Clips.nameId(p.slice(1)) : p), t = p[0] === '@' ? p.slice(1) : Clips.TEXT.get(p);
     if (clip) out.push({ pcm: clip.pcm });
     else if (out.length && out[out.length - 1].text) out[out.length - 1].text += ' ' + t;
@@ -99,8 +110,10 @@ function say(text, important, delay = 0, parts = null) {
   busy = Date.now() + delay + 20000;
   say.timer = setTimeout(async () => {
     for (const p of list) {
+      const f = p.file ? await playFile(p) : null;
       if (me !== run) return;
-      await (p.pcm ? playClip(p.pcm) : speak(p.text));
+      if (f && f.b) await playBuffer(f.b);
+      else await (p.pcm ? playClip(p.pcm) : speak(p.text));
     }
     if (me === run) busy = 0;
   }, Math.max(60, delay));
