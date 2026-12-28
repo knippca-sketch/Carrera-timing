@@ -14,9 +14,9 @@ const cfg = Object.assign({
 }, load('ct.cfg', {}));
 /* Fahrzeuge: feste Vorlagen, eigene kommen dazu */
 const CARS = [
-  { id: 'audi-8', name: 'Audi R8 LMS GT3 evo II #8', photo: 'cars/audi-8.jpg', color: '#1e3cff' },
-  { id: 'porsche-75', name: 'Porsche 911 GT3 R #75', photo: 'cars/porsche-75.jpg', color: '#b04dff' },
-  { id: 'porsche-24', name: 'Porsche 911 GT3 R #24', photo: 'cars/porsche-24.svg', color: '#12a05c' },
+  { id: 'audi-8', name: '#8 Audi R8 LMS GT3 evo II', photo: 'cars/audi-8.jpg', color: '#1e3cff' },
+  { id: 'porsche-75', name: '#75 Porsche 911 GT3 R', photo: 'cars/porsche-75.jpg', color: '#b04dff' },
+  { id: 'porsche-24', name: '#24 Porsche 911 GT3 R', photo: 'cars/porsche-24.svg', color: '#12a05c' },
 ];
 const guessCar = (t) => (/75/.test(t) ? 'porsche-75' : /24/.test(t) ? 'porsche-24' : /audi|r8|#\s*8\b/i.test(t) ? 'audi-8' : null);
 if (!cfg.cars) { // einmalig: bisher frei eingetippte Fahrzeuge übernehmen
@@ -33,6 +33,17 @@ if (!cfg.cars) { // einmalig: bisher frei eingetippte Fahrzeuge übernehmen
   const old = load('ct.board', null);
   if (old) save('ct.board', old.map(names).reduce((b, e) => Core.addToBoard(b, e), []));
 }
+/* Startnummer nach vorn: "BMW M4 GT3 #31" -> "#31 BMW M4 GT3" */
+const numFirst = (t) => String(t || '').replace(/^(.*\S)\s*(#\s*\d+)\s*(.*)$/, (_, a, n, z) => `${n.replace(/\s/g, '')} ${a} ${z}`.trim());
+function renumber() { // Fahrzeuge, Bestenliste und Archiv einheitlich
+  cfg.cars.forEach((c) => { c.name = numFirst(c.name); });
+  const b = load('ct.board', null), r = load('ct.races', null);
+  if (b) save('ct.board', b.reduce((l, e) => Core.addToBoard(l, { ...e, car: numFirst(e.car) }), []));
+  if (r) save('ct.races', r.map((x) => ({ ...x, results: x.results.map((d) => ({ ...d, car: numFirst(d.car) })) })));
+  cfg.numFirst = true;
+  save('ct.cfg', cfg);
+}
+if (!cfg.numFirst) renumber();
 const carOf = (d) => cfg.cars.find((c) => c.id === d.carId);
 function syncCars() { for (const d of cfg.drivers) { const c = carOf(d); if (!c) d.carId = ''; d.car = c ? c.name : ''; d.photo = c ? c.photo : ''; } }
 syncCars();
@@ -160,7 +171,7 @@ $('#carFile').addEventListener('change', async (e) => {
 $('#carPick').addEventListener('click', () => $('#carFile').click());
 $('#carCancel').addEventListener('click', () => { $('#carEdit').hidden = true; renderGrid(); });
 $('#carSave').addEventListener('click', () => {
-  const name = $('#carName').value.trim();
+  const name = numFirst($('#carName').value.trim());
   if (!name) { alert('Bitte einen Namen eingeben.'); return; }
   if (cfg.cars.some((c) => c !== edit.car && c.name.toLowerCase() === name.toLowerCase())) { alert('Ein Fahrzeug mit diesem Namen gibt es schon.'); return; }
   let c = edit.car;
@@ -567,6 +578,7 @@ $('#history').addEventListener('change', async (e) => {
     saveCups([...known.values()].sort((a, c) => c.id - a.id));
     for (const c of data.cars || []) if (c && c.id && c.name && !cfg.cars.some((x) => x.id === c.id)) cfg.cars.push({ id: String(c.id), name: String(c.name), photo: String(c.photo || ''), color: String(c.color || '#e10600') });
     persist();
+    renumber(); syncCars(); persist();
     await Clips.restore(data.clips);
     renderHistory();
   } catch (err) { alert('Die Datei ließ sich nicht lesen.'); }
