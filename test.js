@@ -18,4 +18,26 @@ assert.ok(r.crossing(1, 11000).finished);
 assert.ok(r.done());
 assert.strictEqual(r.standings()[0].address, 0);
 assert.strictEqual(r.crossing(7, 100), null);
+// Sektoren
+const q = new C.Race({ mode: 'free', target: 0 }, [{ address: 0 }, { address: 1 }], (a) => ({ address: a }));
+assert.strictEqual(q.sector(0, 50, 2), null);                 // vor der ersten Überfahrt zählt nichts
+q.crossing(0, 1000); assert.strictEqual(q.sectors, 0);
+q.sector(0, 3000, 3); q.sector(0, 4500, 2); q.crossing(0, 6000); // Lanes "verkehrt" herum eingebaut
+assert.deepStrictEqual(q.driver(0).sec, [2000, 1500, 1500]);
+assert.strictEqual(q.sectors, 3);
+q.sector(0, 7900, 3); assert.deepStrictEqual(q.driver(0).sec, [1900]);
+q.crossing(0, 11000);                                         // eine Lane verpasst
+assert.strictEqual(q.driver(0).sec[2], null);
+q.crossing(1, 1000); q.crossing(1, 5000);
+assert.strictEqual(q.standings()[0].address, 1);              // Training: nach bester Runde
+assert.strictEqual(q.done(), false);
+const w = new C.Race({ mode: 'free', target: 0 }, [{ address: 0 }], () => 0); // erste Lane anfangs verpasst
+w.crossing(0, 0); w.sector(0, 3000, 3); w.crossing(0, 5000);
+w.sector(0, 6000, 2); w.sector(0, 8000, 3); w.crossing(0, 10000);
+w.sector(0, 11000, 2); w.sector(0, 13000, 3); w.crossing(0, 15000);
+assert.deepStrictEqual(w.driver(0).sec, [1000, 2000, 2000]);
+let b = C.addToBoard([], { name: 'A', car: 'X', track: '', best: 5000 });
+b = C.addToBoard(b, { name: 'A', car: 'X', track: '', best: 6000 });
+b = C.addToBoard(b, { name: 'A', car: 'Y', track: '', best: 4000 });
+assert.deepStrictEqual(b.map((x) => x.best), [4000, 5000]);
 console.log('Alle Tests ok');

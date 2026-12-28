@@ -36,15 +36,19 @@ main{padding:14px 18px}
 #rcValue{font-size:52px;line-height:1;font-variant-numeric:tabular-nums}
 #fastest{border-left:6px solid var(--purple);padding-left:14px}#flValue{font-size:38px;color:#c77dff;margin-right:12px;font-variant-numeric:tabular-nums}#flName{font-size:24px}
 .ctrl{display:flex;gap:8px;margin-left:auto}
-.row{display:grid;grid-template-columns:64px 84px 1fr 92px 132px 132px 138px;align-items:center;gap:10px;padding:0 12px}
+#race{--p:64px;--b:84px;--l:92px;--t:132px;--g:138px;--s:84px}
+#race.sec{--p:54px;--b:62px;--l:64px;--t:104px;--g:108px;--s:78px}#race.sec .num:not(.laps){font-size:23px}#race.sec .row{gap:8px}#race.sec .pos{font-size:34px}
+.sect{border-bottom:4px solid var(--line)}.sect.pb{border-color:var(--green)}.sect.fl{border-color:var(--purple)}
+.x{padding:4px 10px;font-size:15px}
+.row{display:grid;grid-template-columns:var(--cols);align-items:center;gap:10px;padding:0 12px}
 .row.head{color:var(--dim);font-size:13px;letter-spacing:2px;padding-bottom:4px}
-.row.head span:nth-child(n+4),.num{text-align:right}
+.row.head .r,.num{text-align:right}
 #tower{position:relative}
 .car{position:absolute;left:0;right:0;height:var(--h);background:var(--card);border-radius:8px;transition:transform .45s ease}
 .pos{font-size:40px;font-weight:700;font-style:italic;background:var(--text);color:#111;border-radius:6px;text-align:center;line-height:1.25}
 .badge{height:54px;border-left:8px solid var(--c);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:24px;font-weight:700}
 .badge img{width:100%;height:100%;object-fit:cover;border-radius:4px;margin-left:6px}
-.who{overflow:hidden;white-space:nowrap}.who b{display:block;font-size:30px;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;line-height:1.1}.who span{color:var(--dim);font-size:16px}
+.who{overflow:hidden;white-space:nowrap}.who b{display:block;font-size:30px;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;line-height:1.1}.who span{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:16px}
 .num{font-size:28px;font-variant-numeric:tabular-nums;font-weight:600}.laps{font-size:40px}
 .pb{color:var(--green)}.fl{color:#c77dff}
 .car.flash{animation:flash 1.2s}@keyframes flash{0%{background:#44445e}100%{background:var(--card)}}
@@ -65,4 +69,4 @@ th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
 .scroll{overflow-x:auto}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
 .race-item{display:block;width:100%;text-align:left;margin-bottom:6px}
-@media (max-width:900px){#grid{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:48px 60px 1fr 60px 92px 92px 90px;gap:6px}.num{font-size:20px}.who b{font-size:21px}}
+@media (max-width:900px){#grid{grid-template-columns:repeat(2,1fr)}#race{--p:48px;--b:60px;--l:60px;--t:92px;--g:90px;--s:66px}#race.sec{--p:40px;--b:44px;--l:44px;--t:76px;--g:78px;--s:60px}.row{gap:6px}#race.sec .num:not(.laps){font-size:17px}#race.sec .who b{font-size:18px}.num{font-size:20px}.who b{font-size:21px}}

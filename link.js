@@ -72,13 +72,20 @@ class DemoLink {
   lapTime(a) { return 5200 + a * 130 + Math.random() * 900 + (Math.random() < 0.05 ? 2500 : 0); }
   tick() {
     this.onMessage(Core.encodeStatus(this.start));
-    if (this.start !== 0) { this.next.clear(); return; }
+    if (this.start !== 0 || !this.cars().length) { this.next.clear(); this.plan = []; return; }
     const now = this.now();
+    this.plan = (this.plan || []).filter((p) => {
+      if (p.t > now) return true;
+      this.onMessage(Core.encodeTimer(p.a, p.t, p.lane));
+      return false;
+    });
     for (const a of this.cars()) {
       if (!this.next.has(a)) this.next.set(a, now + 400 + Math.random() * 500);
       else if (now >= this.next.get(a)) {
         this.onMessage(Core.encodeTimer(a, Math.round(this.next.get(a))));
-        this.next.set(a, this.next.get(a) + this.lapTime(a));
+        const t = this.next.get(a), lap = this.lapTime(a);
+        if (this.lanes) this.plan.push({ a, lane: 2, t: Math.round(t + lap * (0.3 + Math.random() * 0.02)) }, { a, lane: 3, t: Math.round(t + lap * (0.66 + Math.random() * 0.02)) });
+        this.next.set(a, t + lap);
       }
     }
   }

@@ -17,6 +17,12 @@ im Archiv kann man sie als Datei sichern. Tipp: Am iPad die automatische Sperre 
 
 „Demo ohne Bahn“ zeigt alles mit simulierten Autos.
 
+## Training, Bestenliste, Sektoren
+- **Freies Training:** ohne Ampel und Ziel, nur Rundenzahl und Rundenzeiten.
+- **Bestenliste:** speichert je Fahrer, Fahrzeug und Strecke die schnellste Runde mit Datum.
+- **Sektorzeiten:** Mit einer oder zwei Carrera Check Lanes erscheinen S1 bis S3 von selbst, sobald
+  das erste Auto darüberfährt. Ohne Check Lane bleiben die Spalten weg.
+
 ## Entwicklung
 `node test.js` prüft Protokoll und Rennlogik. Das Protokoll stammt aus
 [carreralib](https://github.com/tkem/carreralib) von Thomas Kemmer (MIT).

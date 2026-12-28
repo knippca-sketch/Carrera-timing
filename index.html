@@ -8,13 +8,14 @@
 <title>Carrera Timing</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
   <div class="brand"><i></i>CARRERA <b>TIMING</b></div>
   <nav>
     <button data-view="setup" class="on">Fahrerlager</button>
+    <button data-view="board">Bestenliste</button>
     <button data-view="history">Archiv</button>
   </nav>
   <span id="state" class="pill">Nicht verbunden</span>
@@ -25,14 +26,15 @@
     <button id="btnBle" class="primary">Bahn verbinden</button>
     <button id="btnAll">Alle Geräte suchen</button>
     <button id="btnDemo">Demo ohne Bahn</button>
-    <p id="hint"></p><small style="color:var(--dim)">Version 3</small>
+    <p id="hint"></p><small style="color:var(--dim)">Version 4</small>
   </section>
   <section id="grid"></section>
   <section id="options">
-    <div class="seg"><button data-mode="laps" class="on">Runden</button><button data-mode="time">Zeit</button></div>
-    <div class="step"><button data-step="-1">−</button><output id="target"></output><button data-step="1">+</button></div>
+    <div class="seg"><button data-mode="laps" class="on">Runden</button><button data-mode="time">Zeit</button><button data-mode="free">Freies Training</button></div>
+    <div class="step" id="stepper"><button data-step="-1">−</button><output id="target"></output><button data-step="1">+</button></div>
     <label>Strecke <input id="track" maxlength="30" placeholder="z. B. Weihnachtsbaum-GP"></label>
-    <label class="check"><input type="checkbox" id="useCu" checked> Startampel der Bahn mitsteuern</label>
+    <label class="check" id="demoLanesBox" hidden><input type="checkbox" id="demoLanes"> Demo mit Check Lanes</label>
+    <label class="check" id="useCuBox"><input type="checkbox" id="useCu" checked> Startampel der Bahn mitsteuern</label>
     <button id="btnStart" class="primary big">Rennen starten</button>
   </section>
 </main>
@@ -43,7 +45,7 @@
     <div id="fastest"><small>SCHNELLSTE RUNDE</small><strong id="flValue">–</strong><span id="flName"></span></div>
     <div class="ctrl"><button id="btnPause">Pause</button><button id="btnStop">Beenden</button></div>
   </div>
-  <div class="row head"><span>POS</span><span></span><span>FAHRER</span><span>RUNDE</span><span>LETZTE</span><span>BESTE</span><span>ABSTAND</span></div>
+  <div class="row head" id="towerHead"></div>
   <div id="tower"></div>
   <div id="banner" hidden></div>
   <div id="lights" hidden><div class="lamps"><i></i><i></i><i></i><i></i><i></i></div><p id="lightText"></p>
@@ -52,9 +54,10 @@
 
 <main id="result" hidden></main>
 <main id="history" hidden></main>
+<main id="board" hidden></main>
 
-<script src="core.js?v=3"></script>
-<script src="link.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="core.js?v=4"></script>
+<script src="link.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

@@ -46,14 +46,42 @@ class Race {
     this.drivers = [];
     this.flag = false;       // Zielflagge gezeigt
     this.best = null;        // {t, address, lap}
+    this.lanes = [];         // Check Lanes in Fahrtrichtung; leer = keine in der Strecke
+    this.secBest = [];       // schnellste Zeit je Sektor
     entries.forEach((e) => this.add(e));
   }
   add(e) {
-    const d = Object.assign({ laps: 0, times: [], cross: [], last: null, best: null, finished: false, tainted: false }, e);
+    const d = Object.assign({ laps: 0, times: [], cross: [], last: null, best: null, finished: false, tainted: false, marks: {}, sec: [], secBest: [] }, e);
     this.drivers.push(d);
     return d;
   }
   driver(address) { return this.drivers.find((d) => d.address === address); }
+  get sectors() { return this.lanes.length ? this.lanes.length + 1 : 0; }
+  setSector(d, i, t) {
+    d.sec[i] = t;
+    if (t === null || d.tainted) return;
+    if (d.secBest[i] == null || t < d.secBest[i]) d.secBest[i] = t;
+    if (this.secBest[i] == null || t < this.secBest[i]) this.secBest[i] = t;
+  }
+  /* Überfahrt einer Check Lane (Sensor 2 oder 3). */
+  sector(address, ts, lane) {
+    const d = this.driver(address);
+    if (!d || d.finished || !d.cross.length || d.marks[lane] != null) return null;
+    if (!Object.keys(d.marks).length) d.sec = [];        // neue Runde: alte Sektoren weg
+    if (!this.lanes.includes(lane)) this.lanes.push(lane);
+    d.marks[lane] = ts;
+    const i = this.lanes.indexOf(lane);
+    if (this.lanes.slice(i + 1).some((l) => d.marks[l] != null)) {
+      // Reihenfolge war falsch gelernt (Sensor in der ersten Runde verpasst): neu ordnen
+      this.lanes.sort((a, b) => (d.marks[a] ?? Infinity) - (d.marks[b] ?? Infinity));
+      this.secBest = [];
+      this.drivers.forEach((x) => { x.sec = []; x.secBest = []; });
+      return { type: 'sector', d };
+    }
+    const from = i === 0 ? d.cross[d.laps] : d.marks[this.lanes[i - 1]];
+    this.setSector(d, i, from != null && ts > from ? ts - from : null);
+    return { type: 'sector', d };
+  }
   /* Überfahrt der Ziellinie. Liefert ein Ereignis oder null. */
   crossing(address, ts) {
     if (address > 5) return null;                      // Pace Car, Ghost Car
@@ -69,6 +97,12 @@ class Race {
     }
     const t = ts - d.cross[d.laps];
     if (t >= 0 && t < this.minLap) return null;         // Doppelauslösung
+    if (this.lanes.length) {
+      const m = d.marks[this.lanes[this.lanes.length - 1]];
+      if (!Object.keys(d.marks).length) d.sec = [];
+      this.setSector(d, this.lanes.length, m != null && ts > m ? ts - m : null);
+    }
+    d.marks = {};
     d.laps += 1;
     d.cross[d.laps] = ts;
     const valid = !d.tainted && t > 0;
@@ -87,6 +121,9 @@ class Race {
   timeUp() { this.flag = true; }
   pause() { this.drivers.forEach((d) => { d.tainted = true; }); }
   standings() {
+    if (this.mode === 'free') {                          // Training: nach bester Runde
+      return [...this.drivers].sort((a, b) => ((a.best ?? Infinity) - (b.best ?? Infinity) || 0) || (b.laps - a.laps) || (a.address - b.address));
+    }
     return [...this.drivers].sort((a, b) =>
       (b.laps - a.laps) ||
       ((a.cross[a.laps] ?? Infinity) - (b.cross[b.laps] ?? Infinity)) ||
@@ -103,6 +140,13 @@ class Race {
     return this.flag && active.length > 0 && active.every((d) => d.finished);
   }
 }
-const api = { parse, encodeTimer, encodeStatus, pressCommand, Race };
+/* Bestenliste: je Fahrer, Fahrzeug und Strecke nur die schnellste Runde. */
+function addToBoard(board, e) {
+  const same = (x) => x.name === e.name && x.car === e.car && x.track === e.track;
+  const old = board.find(same);
+  if (old && old.best <= e.best) return board;
+  return [...board.filter((x) => !same(x)), e].sort((a, b) => a.best - b.best);
+}
+const api = { addToBoard, parse, encodeTimer, encodeStatus, pressCommand, Race };
 if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
