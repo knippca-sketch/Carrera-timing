@@ -568,7 +568,7 @@ $('#history').addEventListener('click', (e) => {
 $('#history').addEventListener('change', async (e) => {
   try {
     const data = JSON.parse(await e.target.files[0].text());
-    const ok = (Array.isArray(data) ? data : data.races).filter((r) => Number.isFinite(r.id) && Array.isArray(r.results) && r.results.every((d) => Array.isArray(d.times)));
+    const ok = (Array.isArray(data) ? data : data.races || []).filter((r) => Number.isFinite(r.id) && Array.isArray(r.results) && r.results.every((d) => Array.isArray(d.times)));
     const map = new Map([...load('ct.races', []), ...ok].map((r) => [r.id, r]));
     save('ct.races', [...map.values()].sort((a, b) => b.id - a.id));
     let b = board();
@@ -576,11 +576,16 @@ $('#history').addEventListener('change', async (e) => {
     save('ct.board', b);
     const known = new Map([...cups(), ...(data.cups || []).filter((c) => Number.isFinite(c.id) && Array.isArray(c.players) && Array.isArray(c.results))].map((c) => [c.id, c]));
     saveCups([...known.values()].sort((a, c) => c.id - a.id));
-    for (const c of data.cars || []) if (c && c.id && c.name && !cfg.cars.some((x) => x.id === c.id)) cfg.cars.push({ id: String(c.id), name: String(c.name), photo: String(c.photo || ''), color: String(c.color || '#e10600') });
+    for (const c of data.cars || []) {
+      if (!c || !c.id || !c.name) continue;
+      const n = { id: String(c.id), name: String(c.name), photo: String(c.photo || ''), color: String(c.color || '#e10600') }, old = cfg.cars.find((x) => x.id === n.id);
+      if (old) { if (n.photo) old.photo = n.photo; } else cfg.cars.push(n);   // vorhandene Fahrzeuge: nur das Foto erneuern
+    }
     persist();
     renumber(); syncCars(); persist();
     await Clips.restore(data.clips);
     renderHistory();
+    alert('Geladen.');
   } catch (err) { alert('Die Datei ließ sich nicht lesen.'); }
 });
 /* ---------- Eigene Ansagen aufnehmen ---------- */
