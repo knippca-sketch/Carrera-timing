@@ -1,6 +1,6 @@
 // Offline-Betrieb: erst aus dem Netz (damit Updates sofort ankommen), sonst aus dem Zwischenspeicher
-const CACHE = 'carrera-timing-v9';
-const FILES = ['./', 'index.html', 'style.css', 'core.js', 'link.js', 'sound.js', 'clips.js', 'voice.js', 'stimme/names.json', 'cup.js', 'app.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-512.png'];
+const CACHE = 'carrera-timing-v10';
+const FILES = ['./', 'index.html', 'style.css', 'core.js', 'link.js', 'sound.js', 'clips.js', 'voice.js', 'stimme/names.json', 'cars/audi-8.jpg', 'cars/porsche-75.jpg', 'cars/porsche-24.svg', 'cup.js', 'app.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k.startsWith('carrera-timing-') && k !== CACHE).map((k) => caches.delete(k))))

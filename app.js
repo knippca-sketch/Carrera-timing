@@ -12,6 +12,30 @@ const cfg = Object.assign({
   mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '', clips: true, natural: true, hall: 'wenig',
   drivers: COLORS.map((color, i) => ({ address: i, name: '', car: '', color, photo: '', active: false })),
 }, load('ct.cfg', {}));
+/* Fahrzeuge: feste Vorlagen, eigene kommen dazu */
+const CARS = [
+  { id: 'audi-8', name: 'Audi R8 LMS GT3 evo II #8', photo: 'cars/audi-8.jpg', color: '#1e3cff' },
+  { id: 'porsche-75', name: 'Porsche 911 GT3 R #75', photo: 'cars/porsche-75.jpg', color: '#b04dff' },
+  { id: 'porsche-24', name: 'Porsche 911 GT3 R #24', photo: 'cars/porsche-24.svg', color: '#12a05c' },
+];
+const guessCar = (t) => (/75/.test(t) ? 'porsche-75' : /24/.test(t) ? 'porsche-24' : /audi|r8|#\s*8\b/i.test(t) ? 'audi-8' : null);
+if (!cfg.cars) { // einmalig: bisher frei eingetippte Fahrzeuge übernehmen
+  cfg.cars = CARS.map((c) => ({ ...c }));
+  for (const d of cfg.drivers) {
+    const t = (d.car || '').trim();
+    if (!t && !d.photo) continue;
+    let c = cfg.cars.find((x) => x.id === guessCar(t)) || cfg.cars.find((x) => x.name === t);
+    if (!c) { c = { id: 'c' + Date.now() + d.address, name: t || 'Fahrzeug ' + (d.address + 1), photo: d.photo || '', color: d.color }; cfg.cars.push(c); }
+    else if (d.photo && c.id === 'porsche-24') c.photo = d.photo;
+    d.carId = c.id;
+  }
+  const names = (x) => { const c = CARS.find((y) => y.id === guessCar(x.car || '')); return c ? { ...x, car: c.name } : x; };
+  const old = load('ct.board', null);
+  if (old) save('ct.board', old.map(names).reduce((b, e) => Core.addToBoard(b, e), []));
+}
+const carOf = (d) => cfg.cars.find((c) => c.id === d.carId);
+function syncCars() { for (const d of cfg.drivers) { const c = carOf(d); if (!c) d.carId = ''; d.car = c ? c.name : ''; d.photo = c ? c.photo : ''; } }
+syncCars();
 const persist = () => save('ct.cfg', cfg);
 
 let link = null, race = null, phase = 'idle'; // idle | grid | running | paused | over
@@ -73,9 +97,9 @@ function renderGrid() {
     <div class="card ${d.active ? 'active' : ''}" style="--c:${esc(d.color)}" data-i="${i}">
       <div class="top"><b>REGLER ${i + 1}</b><button class="toggle ${d.active ? 'on' : ''}">${d.active ? 'Fährt mit' : 'Pause'}</button></div>
       <input type="text" data-f="name" maxlength="18" placeholder="Fahrername" value="${esc(d.name)}">
-      <input type="text" data-f="car" maxlength="36" placeholder="Fahrzeug, z. B. Porsche 911 GT3 R #91" value="${esc(d.car)}">
+      <select data-car aria-label="Fahrzeug für Regler ${i + 1}"><option value="">Fahrzeug wählen …</option>${cfg.cars.map((c) => `<option value="${esc(c.id)}" ${c.id === d.carId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="+">+ Neues Fahrzeug …</option></select>
       <div class="row2"><input type="color" data-f="color" value="${esc(d.color)}" aria-label="Teamfarbe">
-        <label class="photo">${d.photo ? `<img src="${esc(d.photo)}" alt="">` : 'Foto'}<input type="file" accept="image/*" hidden></label></div>
+        <span class="photo">${d.photo ? `<img src="${esc(d.photo)}" alt="">` : ''}</span>${carOf(d) ? '<button class="toggle" data-edit>Bearbeiten</button>' : ''}</div>
     </div>`).join('');
   document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === cfg.mode));
   const free = cfg.mode === 'free';
@@ -87,7 +111,7 @@ function shrink(file) {
   return new Promise((done, fail) => {
     const img = new Image();
     img.onload = () => {
-      const k = Math.min(1, 240 / img.width), c = document.createElement('canvas');
+      const k = Math.min(1, 360 / Math.max(img.width, img.height)), c = document.createElement('canvas');
       c.width = img.width * k; c.height = img.height * k;
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(img.src);
@@ -104,12 +128,56 @@ $('#grid').addEventListener('input', (e) => {
   if (f === 'color') card.style.setProperty('--c', e.target.value);
   persist();
 });
-$('#grid').addEventListener('change', async (e) => {
-  if (e.target.type !== 'file' || !e.target.files[0]) return;
-  cfg.drivers[e.target.closest('.card').dataset.i].photo = await shrink(e.target.files[0]);
-  persist(); renderGrid();
+$('#grid').addEventListener('change', (e) => {
+  if (e.target.dataset.car == null) return;
+  const d = cfg.drivers[e.target.closest('.card').dataset.i];
+  if (e.target.value === '+') { editCar(null, d); return; }
+  pickCar(d, e.target.value);
+});
+function pickCar(d, id) {
+  d.carId = id;
+  const c = carOf(d);
+  if (c) d.color = c.color;
+  syncCars(); persist(); renderGrid();
+}
+/* Fahrzeug anlegen oder bearbeiten; driver bekommt es danach zugewiesen */
+let edit = null;
+function editCar(car, driver) {
+  edit = { car, driver, photo: car ? car.photo : '' };
+  $('#carTitle').textContent = car ? 'Fahrzeug bearbeiten' : 'Neues Fahrzeug';
+  $('#carName').value = car ? car.name : '';
+  $('#carColor').value = car ? car.color : driver.color;
+  $('#carDelete').hidden = !car;
+  carPreview();
+  $('#carEdit').hidden = false;
+}
+function carPreview() { $('#carPhoto').innerHTML = edit.photo ? `<img src="${esc(edit.photo)}" alt="">` : 'Kein Foto'; }
+$('#carFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { edit.photo = await shrink(f); carPreview(); } catch (err) { alert('Das Bild ließ sich nicht laden.'); }
+});
+$('#carPick').addEventListener('click', () => $('#carFile').click());
+$('#carCancel').addEventListener('click', () => { $('#carEdit').hidden = true; renderGrid(); });
+$('#carSave').addEventListener('click', () => {
+  const name = $('#carName').value.trim();
+  if (!name) { alert('Bitte einen Namen eingeben.'); return; }
+  if (cfg.cars.some((c) => c !== edit.car && c.name.toLowerCase() === name.toLowerCase())) { alert('Ein Fahrzeug mit diesem Namen gibt es schon.'); return; }
+  let c = edit.car;
+  if (!c) { c = { id: 'c' + Date.now() }; cfg.cars.push(c); }
+  if (c.name && c.name !== name) save('ct.board', board().map((x) => (x.car === c.name ? { ...x, car: name } : x)));
+  Object.assign(c, { name, color: $('#carColor').value, photo: edit.photo });
+  $('#carEdit').hidden = true;
+  pickCar(edit.driver, c.id);
+});
+$('#carDelete').addEventListener('click', () => {
+  if (!confirm(`${edit.car.name} löschen? Die Zeiten in der Bestenliste bleiben.`)) return;
+  cfg.cars = cfg.cars.filter((c) => c !== edit.car);
+  $('#carEdit').hidden = true;
+  syncCars(); persist(); renderGrid();
 });
 $('#grid').addEventListener('click', (e) => {
+  if (e.target.dataset.edit != null) { const d = cfg.drivers[e.target.closest('.card').dataset.i]; editCar(carOf(d), d); return; }
   if (!e.target.classList.contains('toggle')) return;
   const d = cfg.drivers[e.target.closest('.card').dataset.i];
   d.active = !d.active; persist(); renderGrid();
@@ -157,7 +225,8 @@ $('#btnMute').addEventListener('click', () => {
   cfg.sounds = cfg.speech = on; persist(); syncSound();
   if (!on) Sound.hush();
 });
-$('#btnSound').addEventListener('click', () => { Sound.play('fastest'); fillVoices(); sample(600); });
+$('#btnSound').addEventListener('click', () => { Sound.play('fastest'); fillVoices(); sample(600);
+  setTimeout(() => { $('#hint').textContent = 'Nichts zu hören? Lautstärke am iPad hochdrehen und Kopfhörer oder Bluetooth-Lautsprecher prüfen. Technik: ' + Sound.status(); }, 1500); });
 syncSound();
 $('#btnBle').addEventListener('click', () => connect(false));
 $('#btnAll').addEventListener('click', () => connect(false, true));
@@ -480,7 +549,7 @@ $('#history').addEventListener('click', (e) => {
   if (id) showResult(load('ct.races', []).find((r) => r.id === Number(id)));
   if (a === 'import') $('#history input[type=file]').click();
   if (a === 'export') {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ races: load('ct.races', []), board: board(), cups: cups(), clips: Clips.dump() }, null, 1)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ races: load('ct.races', []), board: board(), cups: cups(), cars: cfg.cars, clips: Clips.dump() }, null, 1)], { type: 'application/json' }));
     const link_ = Object.assign(document.createElement('a'), { href: url, download: 'carrera-rennen.json' });
     link_.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
@@ -496,6 +565,8 @@ $('#history').addEventListener('change', async (e) => {
     save('ct.board', b);
     const known = new Map([...cups(), ...(data.cups || []).filter((c) => Number.isFinite(c.id) && Array.isArray(c.players) && Array.isArray(c.results))].map((c) => [c.id, c]));
     saveCups([...known.values()].sort((a, c) => c.id - a.id));
+    for (const c of data.cars || []) if (c && c.id && c.name && !cfg.cars.some((x) => x.id === c.id)) cfg.cars.push({ id: String(c.id), name: String(c.name), photo: String(c.photo || ''), color: String(c.color || '#e10600') });
+    persist();
     await Clips.restore(data.clips);
     renderHistory();
   } catch (err) { alert('Die Datei ließ sich nicht lesen.'); }
@@ -542,7 +613,9 @@ async function studioRec() {
   const id = studio.cur, label = studioGroups().flatMap(([, l]) => l).find((x) => x.id === id).text;
   Sound.hush(); studio.note = '';
   let stream;
+  Sound.micMode(true);
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {
+    Sound.micMode(false);
     studio.note = 'Kein Zugriff aufs Mikrofon. Bitte in den iPad-Einstellungen bei Bluefy das Mikrofon erlauben, oder „Datei laden“ nutzen.';
     renderStudio(); return;
   }
@@ -552,6 +625,7 @@ async function studioRec() {
   rec.onstop = async () => {
     clearTimeout(limit);
     stream.getTracks().forEach((t) => t.stop());
+    Sound.micMode(false);
     studio.rec = null;
     if (!rec.drop) try { await keepClip(id, label, new Blob(chunks, { type: rec.mimeType })); } catch (e) { studio.note = 'Die Aufnahme ließ sich nicht verarbeiten: ' + e.message; }
     if (!$('#studio').hidden) renderStudio();

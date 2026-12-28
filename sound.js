@@ -3,14 +3,56 @@
 'use strict';
 const S = { sounds: true, speech: true, voice: '', clips: true, natural: true, hall: 'wenig' };
 let ctx = null, keep = null, busy = 0;
+/* iPad: Web-Töne laufen sonst wie Klingeltöne und sind im Stummmodus weg. Zwei Gegenmittel:
+   Wiedergabe-Modus anfordern (neuere iPads) und eine stille Tonspur mitlaufen lassen (ältere). */
+function silence() {
+  const n = 4000, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); });
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+let carrier = null, spare = null, mic = false;
+function player(loop) {
+  const a = document.createElement('audio');
+  a.setAttribute('playsinline', ''); a.setAttribute('x-webkit-airplay', 'deny'); a.preload = 'auto'; a.loop = loop; a.src = silence();
+  return a;
+}
+function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* ältere iPads */ } }
 function unlock() {
   try {
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state !== 'running') ctx.resume();
+    if (!ctx || ctx.state === 'closed') ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
   } catch (e) { ctx = null; }
 }
-document.addEventListener('pointerdown', unlock);
-document.addEventListener('click', unlock);
+/* Nur bei einer echten Berührung: hier darf der Browser Ton freischalten */
+function gesture() {
+  if (!S.sounds && !S.speech) return;
+  if (!mic) session('playback');
+  unlock();
+  if (!carrier) { carrier = player(true); spare = player(false); spare.play().catch(() => {}); }
+  if (carrier.paused && !mic) carrier.play().catch(() => {});
+  if (ctx && ctx.state !== 'running') {                       // hängt der Ton, beim nächsten Tippen neu aufbauen
+    const old = ctx;
+    setTimeout(() => { if (ctx === old && old.state !== 'running') { ctx = null; old.close().catch(() => {}); } }, 1500);
+  }
+}
+for (const e of ['touchend', 'pointerup', 'click', 'keydown']) document.addEventListener(e, gesture, true);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (carrier) carrier.pause(); } else if (ctx) { unlock(); if (carrier && !mic) carrier.play().catch(() => {}); }
+});
+/* Fürs Mikrofon braucht das iPad einen anderen Modus */
+function micMode(on) { mic = on; if (on) { if (carrier) carrier.pause(); session('play-and-record'); } else { session('playback'); if (carrier) carrier.play().catch(() => {}); } }
+/* Ersatzweg ohne Web Audio: die Datei als normale Tonspur abspielen */
+function playSpare(file) {
+  return new Promise((done) => {
+    if (!spare) { done(false); return; }
+    spare.onended = () => done(true); spare.onerror = () => done(false);
+    spare.src = 'stimme/' + file + '.mp3';
+    spare.play().catch(() => done(false));
+    setTimeout(() => done(true), 7000);
+  });
+}
+const running = () => !!ctx && ctx.state === 'running';
 function tone(freq, at, len, type = 'square', vol = 0.16) {
   const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type; o.frequency.value = freq;
@@ -124,6 +166,7 @@ function plan(text, parts) {
 function stop() {
   run++; clearTimeout(say.timer); busy = 0;
   live.forEach((n) => { try { n.stop(); } catch (e) { /* schon zu Ende */ } }); live = [];
+  if (spare) spare.pause();
   if (window.speechSynthesis) speechSynthesis.cancel();
 }
 /* wichtig = laufende Ansage abbrechen; sonst entfällt die Ansage, wenn gerade gesprochen wird */
@@ -138,7 +181,10 @@ function say(text, important, delay = 0, parts = null) {
     for (let i = 0; i < list.length; i++) {
       const b = await loads[i];
       if (me !== run) return;
-      if (b) { at = schedule(b, at) + (list[i].gap || 0.02); continue; }
+      if (!running()) { unlock(); await wait(250); if (me !== run) return; }
+      if (!running() && list[i].file && await playSpare(list[i].file)) { if (me !== run) return; continue; }
+      if (me !== run) return;
+      if (b && running()) { at = schedule(b, at) + (list[i].gap || 0.02); continue; }
       if (ctx && at > ctx.currentTime) await wait((at - ctx.currentTime) * 1000);
       if (me !== run) return;
       await speak(list[i].text || '');
@@ -150,5 +196,5 @@ function say(text, important, delay = 0, parts = null) {
   return true;
 }
 if (window.speechSynthesis) speechSynthesis.getVoices();
-window.Sound = Object.assign(S, { play, say, hush: stop, voices, quality, playClip: (pcm) => { stop(); unlock(); if (ctx) schedule(pcmBuffer(pcm), 0); }, context: () => { unlock(); return ctx; } });
+window.Sound = Object.assign(S, { play, say, hush: stop, voices, quality, playClip: (pcm) => { stop(); unlock(); if (ctx) schedule(pcmBuffer(pcm), 0); }, context: () => { unlock(); return ctx; }, micMode, status: () => (ctx ? ctx.state : 'aus') + ' · ' + (navigator.audioSession ? navigator.audioSession.type : 'ohne Tonmodus') + ' · ' + (carrier && !carrier.paused ? 'Tonspur an' : 'Tonspur aus') });
 })();

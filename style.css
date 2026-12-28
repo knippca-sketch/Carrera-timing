@@ -90,3 +90,7 @@ th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
 .booth strong{display:block;font-size:36px;font-style:italic;line-height:1.2;margin:8px 0}.booth .actions{justify-content:center}.booth p{min-height:1.3em}
 .chip.has{border-color:var(--green)}.chip.cur{background:var(--red);border-color:var(--red)}
 .chip.miss{border-color:#ffd000}
+.card select{width:100%;background:var(--bg);border-radius:6px;padding:8px 10px;font-size:17px}.photo:empty{display:none}.card .photo{width:96px;height:46px;border-style:solid}
+.badge img{margin-left:3px}
+#carEdit{position:fixed;inset:0;background:rgba(5,5,10,.85);display:flex;align-items:center;justify-content:center;z-index:6;padding:16px}.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(460px,100%);display:flex;flex-direction:column;gap:12px}
+#carPhoto{height:170px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;overflow:hidden;color:var(--dim)}#carPhoto img{width:100%;height:170px;object-fit:contain}#carColor{width:50px;height:38px;border:0;background:none}
