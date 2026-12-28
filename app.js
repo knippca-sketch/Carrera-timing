@@ -34,6 +34,7 @@ function onState(s) {
   const el = $('#state');
   el.className = 'pill ' + s;
   el.textContent = { on: 'Bahn verbunden', demo: 'Demo-Modus', retry: 'Verbinde neu …', off: 'Nicht verbunden' }[s];
+  $('#btnDemo').textContent = s === 'demo' ? 'Demo beenden' : 'Demo ohne Bahn';
   if (s === 'retry' && race && phase === 'running') banner('Verbindung weg, verbinde neu …');
 }
 function onMessage(msg) {
@@ -112,7 +113,9 @@ $('#useCu').checked = cfg.useCu;
 $('#useCu').addEventListener('change', (e) => { cfg.useCu = e.target.checked; persist(); });
 $('#btnBle').addEventListener('click', () => connect(false));
 $('#btnAll').addEventListener('click', () => connect(false, true));
-$('#btnDemo').addEventListener('click', () => connect(true));
+$('#btnDemo').addEventListener('click', () => {
+  if (link && link.demo) { link.close(); link = null; } else connect(true);
+});
 $('#hint').textContent = BleLink.supported()
   ? 'Jedes Auto, das über die Linie fährt, meldet sich hier selbst an.'
   : 'Dieser Browser kann kein Bluetooth. Auf dem iPad bitte im Browser „Bluefy“ öffnen.';
