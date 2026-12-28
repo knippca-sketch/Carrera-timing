@@ -9,12 +9,13 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { alert('Speichern nicht möglich. Bitte im Archiv exportieren und alte Rennen löschen.'); return false; } };
 
 const cfg = Object.assign({
-  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true,
+  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true,
   drivers: COLORS.map((color, i) => ({ address: i, name: '', car: '', color, photo: '', active: false })),
 }, load('ct.cfg', {}));
 const persist = () => save('ct.cfg', cfg);
 
 let link = null, race = null, phase = 'idle'; // idle | grid | running | paused | over
+let halted = false; // Bahn von uns angehalten
 let cuStart = 0, lastKey = '', startedAt = 0, pausedAt = 0, pausedSum = 0, timers = [], sawLights = false, wake = null;
 
 const nameOf = (d) => d.name || 'Fahrer ' + (d.address + 1);
@@ -27,6 +28,7 @@ function show(id) {
   if (id === 'setup') renderGrid();
   if (id === 'history') renderHistory();
   if (id === 'board') renderBoard();
+  if (id === 'cups') renderCups();
   window.scrollTo(0, 0);
 }
 
@@ -42,7 +44,7 @@ function onState(s) {
 function onMessage(msg) {
   const m = Core.parse(msg);
   if (!m) return;
-  if (m.type === 'status') { cuStart = m.start; followLights(); return; }
+  if (m.type === 'status') { cuStart = m.start; if (cuStart > 1) halted = false; followLights(); return; }
   const key = m.address + ':' + m.ts + ':' + m.sector;
   if (key === lastKey) return;
   lastKey = key;
@@ -122,6 +124,19 @@ $('#track').addEventListener('input', (e) => { cfg.track = e.target.value; persi
 $('#demoLanes').addEventListener('change', (e) => { if (link && link.demo) link.lanes = e.target.checked; });
 $('#useCu').checked = cfg.useCu;
 $('#useCu').addEventListener('change', (e) => { cfg.useCu = e.target.checked; persist(); });
+function syncSound() {
+  Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
+  $('#sounds').checked = cfg.sounds; $('#speech').checked = cfg.speech;
+  $('#btnMute').textContent = cfg.sounds || cfg.speech ? '🔊' : '🔇';
+}
+for (const k of ['sounds', 'speech']) $('#' + k).addEventListener('change', (e) => { cfg[k] = e.target.checked; persist(); syncSound(); });
+$('#btnMute').addEventListener('click', () => {
+  const on = !(cfg.sounds || cfg.speech);
+  cfg.sounds = cfg.speech = on; persist(); syncSound();
+  if (!on) Sound.hush();
+});
+$('#btnSound').addEventListener('click', () => { Sound.play('fastest'); Sound.say('Willkommen an der Rennstrecke!', true, 600); });
+syncSound();
 $('#btnBle').addEventListener('click', () => connect(false));
 $('#btnAll').addEventListener('click', () => connect(false, true));
 $('#btnDemo').addEventListener('click', () => {
@@ -135,6 +150,8 @@ $('#hint').textContent = BleLink.supported()
 function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 function lamps(n, text) {
+  if (n > lamps.lit) Sound.play('light');
+  lamps.lit = n;
   document.querySelectorAll('.lamps i').forEach((l, i) => l.classList.toggle('lit', i < n));
   if (text != null) $('#lightText').textContent = text;
 }
@@ -147,18 +164,22 @@ function startSequence(resume) {
   lamps(0, resume ? 'Gleich geht es weiter' : 'Autos direkt vor die Ziellinie stellen');
   if (link && cfg.useCu) {
     if (cuStart === 0) link.press(2);       // Bahn anhalten, Ampel an
-    later(() => link.press(2), 2500);       // Countdown auslösen
+    halted = true;
+    later(release, 2500);       // Countdown auslösen
     later(() => { if (!sawLights) lamps(0, 'Die Bahn antwortet nicht. START an der Control Unit drücken oder „Sofort los“.'); }, 7000);
   } else {
     for (let i = 1; i <= 5; i++) later(() => lamps(i), 1000 + i * 900);
     later(go, 6500 + Math.random() * 1500);
   }
 }
+/* Angehaltene Bahn wieder freigeben (löst an der Control Unit die Ampel aus) */
+function release() { if (link && halted) link.press(2); halted = false; }
 /* Freies Training: ohne Ampel sofort los; eine angehaltene Bahn wird freigegeben */
 function freeGo(resume) {
   clearTimers();
   phase = 'grid'; startSequence.resume = resume;
-  if (link && cuStart === 1) link.press(2);
+  if (cuStart === 1) halted = true;
+  release();
   go();
 }
 function followLights() {
@@ -176,32 +197,46 @@ function go() {
   else { startedAt = performance.now(); pausedSum = 0; }
   phase = 'running';
   lamps(0, 'LOS!');
+  if (race.mode !== 'free') Sound.play('go');
   later(() => { $('#lights').hidden = true; }, 500);
 }
-$('#btnStart').addEventListener('click', async () => {
+$('#btnStart').addEventListener('click', () => {
   const active = cfg.drivers.filter((d) => d.active);
   if (!link) { alert('Bitte zuerst die Bahn verbinden oder den Demo-Modus wählen.'); return; }
   if (!active.length) { alert('Bitte mindestens einen Regler auf „Fährt mit“ stellen.'); return; }
-  race = new Core.Race({ mode: cfg.mode, target: { laps: cfg.laps, time: cfg.minutes, free: 0 }[cfg.mode], minLap: 2000 },
-    active.map((d) => entry(d.address)), entry);
+  startRace({ mode: cfg.mode, target: { laps: cfg.laps, time: cfg.minutes, free: 0 }[cfg.mode], minLap: 2000 }, active.map((d) => entry(d.address)));
+});
+/* cup: {id, key, first, second} bei Turnierrennen */
+async function startRace(opts, entries, cup) {
+  race = new Core.Race(opts, entries, entry);
+  race.track = cfg.track.trim();
+  race.cup = cup || null;
+  race.said = {};
   lastKey = '';
+  Sound.hush();
   $('#tower').innerHTML = '';
   $('#btnPause').textContent = 'Pause';
   show('race');
   render();
+  if (race.mode === 'free') freeGo(false); else startSequence(false);
   try { wake = await navigator.wakeLock.request('screen'); } catch (e) { wake = null; }
-  if (cfg.mode === 'free') freeGo(false); else startSequence(false);
-});
-$('#btnGo').addEventListener('click', go);
+}
+/* Rennen verlassen: zurück ins Turnier oder ins Fahrerlager */
+function leave() {
+  const c = race && race.cup;
+  quit();
+  if (c) openCup(c.id); else show('setup');
+}
+$('#btnGo').addEventListener('click', () => { release(); go(); });
 $('#btnCancel').addEventListener('click', () => {
   clearTimers(); $('#lights').hidden = true;
   if (startSequence.resume) { phase = 'paused'; return; }
-  quit(); show('setup');
+  leave();
 });
 $('#btnPause').addEventListener('click', () => {
   if (phase === 'running') {
     phase = 'paused'; pausedAt = performance.now(); race.pause();
-    if (link && cfg.useCu && cuStart === 0) link.press(2);
+    if (link && cfg.useCu && cuStart === 0) { link.press(2); halted = true; }
     $('#btnPause').textContent = 'Weiter';
     banner(race.mode === 'free' ? 'Training unterbrochen' : 'Rennen unterbrochen', true);
   } else if (phase === 'paused') {
@@ -210,12 +245,15 @@ $('#btnPause').addEventListener('click', () => {
   }
 });
 $('#btnStop').addEventListener('click', () => {
-  if (race.mode === 'free') { if (race.drivers.some((d) => d.laps)) finish(); else { quit(); show('setup'); } return; }
-  if (!race.drivers.some((d) => d.laps)) { if (confirm('Rennen abbrechen?')) { quit(); show('setup'); } return; }
-  if (race.flag || confirm('Rennen jetzt beenden und speichern?')) finish();
+  const driven = race.drivers.some((d) => d.laps);
+  if (race.mode === 'free') { if (driven) finish(); else leave(); return; }
+  if (race.flag && driven) { finish(); return; }
+  if (race.cup) { if (confirm('Rennen abbrechen? Es zählt nicht und wird wiederholt.')) leave(); return; }
+  if (!driven) { if (confirm('Rennen abbrechen?')) leave(); return; }
+  if (confirm('Rennen jetzt beenden und speichern?')) finish();
 });
 function quit() {
-  clearTimers(); phase = 'idle'; race = null;
+  clearTimers(); release(); phase = 'idle'; race = null;
   $('#banner').hidden = true; $('#lights').hidden = true;
   if (wake) wake.release().catch(() => {});
 }
@@ -228,11 +266,37 @@ function banner(text, stay) {
   b.textContent = text; b.hidden = false;
   if (!stay) bannerTimer = setTimeout(() => { b.hidden = true; }, 2500);
 }
+const spoken = (ms) => (ms / 1000).toFixed(2).replace('.', ',');
+/* Höchstens ein Ton und eine Ansage je Überfahrt, das Wichtigste zuerst */
+function announce(ev) {
+  if (ev.type !== 'lap') return;
+  const lead = race.standings()[0], said = race.said, before = said.lead;
+  said.lead = lead.address;
+  if (race.mode !== 'free') {
+    if (race.flag && lead.finished && !said.win) {
+      said.win = true;
+      Sound.play('finish');
+      Sound.say(race.drivers.length > 1 ? `${lead.name} gewinnt das Rennen!` : `${lead.name} ist im Ziel!`, true, 1900);
+      return;
+    }
+    if (said.win) return;
+    if (race.mode === 'laps' && race.target > 1 && ev.d === lead && ev.d.laps === race.target - 1 && !said.last) {
+      said.last = true;
+      Sound.play('last');
+      Sound.say(`Letzte Runde! ${lead.name} führt.`, true, 500);
+      return;
+    }
+  }
+  if (ev.fastest && ev.d.laps > 1) { Sound.play('fastest'); Sound.say(`Schnellste Runde, ${ev.d.name}: ${spoken(ev.t)}`, false, 450); }
+  else if (ev.personal && ev.d.laps > 1) Sound.play('personal');
+  if (race.mode !== 'free' && before != null && before !== lead.address) Sound.say(`${lead.name} übernimmt die Führung!`, false, 200);
+}
 function handle(ev) {
   if (!ev) return;
+  announce(ev);
   render(ev.d.address);
   if (ev.personal && !(link && link.demo)) {
-    save('ct.board', Core.addToBoard(board(), { name: ev.d.name, car: ev.d.car, track: cfg.track.trim(), best: ev.t, date: new Date().toISOString() }));
+    save('ct.board', Core.addToBoard(board(), { name: ev.d.name, car: ev.d.car, track: race.track, best: ev.t, date: new Date().toISOString() }));
   }
   if (ev.fastest && race.best.lap > 1) banner('Schnellste Runde: ' + ev.d.name + ' · ' + fmt(ev.t));
   if (ev.finished) banner('🏁 ' + ev.d.name + ' ist im Ziel');
@@ -293,7 +357,8 @@ function head() {
     const left = race.target * 60000 - elapsed();
     $('#rcLabel').textContent = race.flag ? 'ZIELFLAGGE' : 'RESTZEIT';
     $('#rcValue').textContent = clock(left);
-    if (left <= 0 && phase === 'running' && !race.flag) { race.timeUp(); banner('🏁 Zeit abgelaufen, letzte Runde zu Ende fahren'); }
+    if (phase === 'running' && race.target > 1 && left <= 60000 && left > 55000 && !race.said.minute) { race.said.minute = true; Sound.say('Noch eine Minute!', true); }
+    if (left <= 0 && phase === 'running' && !race.flag) { race.timeUp(); Sound.play('last'); Sound.say('Zeit abgelaufen! Runde zu Ende fahren.', true, 500); banner('🏁 Zeit abgelaufen, letzte Runde zu Ende fahren'); }
   }
 }
 setInterval(() => { if (phase === 'running') head(); }, 200);
@@ -303,12 +368,17 @@ window.addEventListener('resize', () => render());
 function finish() {
   if (!race || phase === 'over') return;
   const record = {
-    id: Date.now(), date: new Date().toISOString(), mode: race.mode, target: race.target, track: cfg.track, demo: !!(link && link.demo),
+    id: Date.now(), date: new Date().toISOString(), mode: race.mode, target: race.target, track: race.track, cup: race.cup ? { id: race.cup.id, name: race.cup.name, label: race.cup.label } : null, demo: !!(link && link.demo),
     results: race.standings().filter((d) => d.cross.length).map((d) => ({ name: d.name, car: d.car, color: d.color, laps: d.laps, best: d.best, sec: Array.from({ length: race.sectors }, (_, i) => d.secBest[i] ?? null), times: d.times.map((x) => (x.valid ? x.t : null)) })),
   };
   const all = load('ct.races', []);
   all.unshift(record);
   save('ct.races', all);
+  if (race.cup && race.standings()[0].laps) {
+    const c = race.cup, best = {};
+    race.drivers.forEach((d) => { best[d.name] = d.best; });
+    cupResult(c.id, { key: c.key, winner: race.standings()[0].name, first: c.first, second: c.second, best });
+  }
   quit();
   showResult(record);
 }
@@ -322,7 +392,7 @@ const stats = (all) => {
   return { avg, spread: Math.sqrt(clean.reduce((a, t) => a + (t - m) ** 2, 0) / clean.length) };
 };
 const when = (iso) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
-const title = (r) => `${when(r.date)} · ${r.mode === 'free' ? 'Freies Training' : r.mode === 'laps' ? r.target + ' Runden' : r.target + ' Minuten'}${r.track ? ' · ' + r.track : ''}${r.demo ? ' · Demo' : ''}`;
+const title = (r) => `${when(r.date)} · ${r.mode === 'free' ? 'Freies Training' : r.mode === 'laps' ? r.target + ' Runden' : r.target + ' Minuten'}${r.cup ? ' · ' + r.cup.name + ', ' + r.cup.label : ''}${r.track ? ' · ' + r.track : ''}${r.demo ? ' · Demo' : ''}`;
 function showResult(r) {
   const top = r.results.slice(0, 3);
   const podium = [1, 0, 2].filter((i) => top[i]).map((i) => `<div class="step3" style="--c:${esc(top[i].color)};height:${[190, 160, 135][i]}px"><b>P${i + 1}</b><strong>${esc(top[i].name)}</strong><span>${top[i].laps} Rd · ${fmt(top[i].best)}</span></div>`).join('');
@@ -334,11 +404,12 @@ function showResult(r) {
   $('#result').innerHTML = `<h2>🏁 ${esc(title(r))}</h2>${r.mode === 'free' ? '' : `<div class="podium">${podium}</div>`}
     <div class="scroll"><table><tr><th>POS</th><th>FAHRER</th><th>RUNDEN</th><th>BESTE</th>${secs.map((i) => `<th>BEST S${i + 1}</th>`).join('')}<th>SCHNITT</th><th>KONSTANZ</th></tr>${rows}</table></div>
     <h2>Rundenzeiten</h2><div class="scroll"><table><tr><th>RUNDE</th><th></th>${r.results.map((d) => `<th>${esc(d.name)}</th>`).join('')}</tr>${laps}</table></div>
-    <div class="actions"><button class="primary" data-act="new">Zurück ins Fahrerlager</button><button data-act="arch">Zum Archiv</button><button data-act="del">Eintrag löschen</button></div>`;
+    <div class="actions">${r.cup && cups().some((c) => c.id === r.cup.id) ? '<button class="primary big" style="margin:0" data-act="cup">Weiter im Turnier</button>' : ''}<button data-act="new">Zurück ins Fahrerlager</button><button data-act="arch">Zum Archiv</button><button data-act="del">Eintrag löschen</button></div>`;
   $('#result').onclick = (e) => {
     const a = e.target.dataset.act;
     if (a === 'new') show('setup');
     if (a === 'arch') show('history');
+    if (a === 'cup') openCup(r.cup.id);
     if (a === 'del' && confirm('Diesen Eintrag endgültig löschen? Die Bestenliste bleibt unverändert.')) { save('ct.races', load('ct.races', []).filter((x) => x.id !== r.id)); show('history'); }
   };
   show('result');
@@ -385,7 +456,7 @@ $('#history').addEventListener('click', (e) => {
   if (id) showResult(load('ct.races', []).find((r) => r.id === Number(id)));
   if (a === 'import') $('#history input[type=file]').click();
   if (a === 'export') {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ races: load('ct.races', []), board: board() }, null, 1)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ races: load('ct.races', []), board: board(), cups: cups() }, null, 1)], { type: 'application/json' }));
     const link_ = Object.assign(document.createElement('a'), { href: url, download: 'carrera-rennen.json' });
     link_.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
@@ -399,8 +470,115 @@ $('#history').addEventListener('change', async (e) => {
     let b = board();
     for (const x of data.board || []) if (Number.isFinite(x.best) && x.date) b = Core.addToBoard(b, { name: String(x.name), car: String(x.car || ''), track: String(x.track || ''), best: x.best, date: x.date });
     save('ct.board', b);
+    const known = new Map([...cups(), ...(data.cups || []).filter((c) => Number.isFinite(c.id) && Array.isArray(c.players) && Array.isArray(c.results))].map((c) => [c.id, c]));
+    saveCups([...known.values()].sort((a, c) => c.id - a.id));
     renderHistory();
   } catch (err) { alert('Die Datei ließ sich nicht lesen.'); }
+});
+/* ---------- Turniere ---------- */
+const MODES = { ko: 'K.o.-System', league: 'Liga', final: 'Liga + Finale' };
+const cups = () => load('ct.cups', []);
+const saveCups = (c) => save('ct.cups', c);
+const draft = { name: '', players: [], mode: 'ko', double: false, unit: 'laps', target: 5, regs: null };
+let cupId = null;
+function editCup(id, fn) { const all = cups(), c = all.find((x) => x.id === id); if (c) { fn(c); saveCups(all); } return c; }
+function cupResult(id, result) { editCup(id, (c) => { c.results.push(result); c.flip = null; }); }
+const regInfo = (a) => ({ car: cfg.drivers[a].car, color: cfg.drivers[a].color });
+function openCup(id) { cupId = id; show('cups'); callNext(); }
+function callNext() {
+  const c = cups().find((x) => x.id === cupId);
+  if (!c) return;
+  const d = Cup.derive(c);
+  if (d.ranking) {
+    if (!c.celebrated) { editCup(c.id, (x) => { x.celebrated = true; }); Sound.play('finish'); Sound.say(`${d.ranking[0]} gewinnt das Turnier! Herzlichen Glückwunsch!`, true, 1900); }
+  } else if (d.next) {
+    const [p, q] = Cup.lineup(c, d.next);
+    Sound.say(`${d.next.label}: ${p} gegen ${q}. Regler ${c.regs[0] + 1} geht an ${p}. Regler ${c.regs[1] + 1} geht an ${q}.`, true, 200);
+  }
+}
+function renderCups() {
+  const c = cups().find((x) => x.id === cupId);
+  if (c) renderCup(c); else renderCupList();
+}
+function renderCupList() {
+  if (!draft.regs) { const on = cfg.drivers.filter((d) => d.active).map((d) => d.address); draft.regs = on.length >= 2 ? on.slice(0, 2) : [0, 1]; }
+  const known = [...new Set([...cfg.drivers.map((d) => d.name.trim()), ...board().map((e) => e.name), ...cups().flatMap((c) => c.players)])]
+    .filter((n) => n && !/^Fahrer \d$/.test(n) && !draft.players.some((p) => p.toLowerCase() === n.toLowerCase())).slice(0, 14);
+  const seg = (k, opts) => `<div class="seg">${opts.map(([v, t]) => `<button data-set="${k}" data-v="${v}" class="${String(draft[k]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const reg = (i) => `<select data-reg="${i}" aria-label="Regler ${i + 1} im Turnier">${cfg.drivers.map((d, a) => `<option value="${a}" ${draft.regs[i] === a ? 'selected' : ''}>Regler ${a + 1}${d.car ? ' · ' + esc(d.car) : ''}</option>`).join('')}</select>`;
+  const n = draft.players.length, pairs = n * (n - 1) / 2 * (draft.double ? 2 : 1);
+  const races = n < 2 ? 0 : draft.mode === 'ko' ? n - 1 + (n >= 4 ? 1 : 0) : pairs + (draft.mode === 'final' ? (n >= 5 ? 4 : 1) : 0);
+  const help = { ko: 'Wer verliert, ist raus. Ab vier Fahrern gibt es ein Rennen um Platz 3.', league: 'Jeder fährt gegen jeden, die meisten Siege gewinnen.', final: 'Erst jeder gegen jeden, dann Finale der besten zwei. Ab fünf Fahrern mit Halbfinale.' }[draft.mode];
+  $('#cups').innerHTML = `<h2>Neues Turnier</h2><div class="form">
+    <div><small>FAHRER (${n})</small><div class="row2"><input id="cupName" class="field" maxlength="18" placeholder="Name eingeben" enterkeyhint="done"><button data-c="add">Hinzufügen</button></div>
+      <div class="chips">${draft.players.map((p, i) => `<button class="chip on" data-rm="${i}">${esc(p)} ✕</button>`).join('')}</div>
+      ${known.length ? `<div class="chips">${known.map((p) => `<button class="chip" data-known="${esc(p)}">+ ${esc(p)}</button>`).join('')}</div>` : ''}</div>
+    <div><small>MODUS</small>${seg('mode', Object.entries(MODES))}<p class="dim">${help}</p>
+      ${draft.mode === 'ko' ? '' : seg('double', [[false, 'Nur Hinrunde'], [true, 'Hin- und Rückrunde']])}</div>
+    <div><small>JE RENNEN</small><div class="row2">${seg('unit', [['laps', 'Runden'], ['time', 'Minuten']])}<div class="step"><button data-t="-1">−</button><output>${draft.target}</output><button data-t="1">+</button></div></div></div>
+    <div><small>REGLER</small><div class="row2 wrap">${reg(0)}${reg(1)}</div></div>
+    <div><small>TURNIERNAME</small><input id="cupTitle" class="field" maxlength="30" placeholder="z. B. Weihnachts-Cup" value="${esc(draft.name)}"></div>
+    <button class="primary big" data-c="create" ${n < 2 || draft.regs[0] === draft.regs[1] ? 'disabled' : ''}>Auslosen${races ? ` · ${races} Rennen` : ''}</button></div>
+    ${cups().length ? '<h2>Gespeicherte Turniere</h2>' + cups().map((c) => { const d = Cup.derive(c); return `<button class="race-item" data-open="${Number(c.id)}">${esc(c.name)} · ${MODES[c.mode]} · ${when(c.date)} · ${d.ranking ? '🏆 ' + esc(d.ranking[0]) : 'noch ' + d.left + ' Rennen'}</button>`; }).join('') : ''}`;
+}
+function renderCup(c) {
+  const d = Cup.derive(c);
+  let top = '';
+  if (d.ranking) {
+    top = `<div class="podium">${[1, 0, 2].filter((i) => d.ranking[i]).map((i) => `<div class="step3" style="--c:${['#ffd000', '#c8c8d4', '#cd7f32'][i]};height:${[170, 140, 118][i]}px"><b>${i ? 'P' + (i + 1) : '🏆'}</b><strong>${esc(d.ranking[i])}</strong></div>`).join('')}</div>`;
+  } else if (d.next) {
+    const line = Cup.lineup(c, d.next);
+    top = `<div class="next"><small>NÄCHSTES RENNEN · ${esc(d.next.label).toUpperCase()} · NOCH ${d.left}</small><div class="duel">
+      ${line.map((p, i) => { const r = regInfo(c.regs[i]); return `<div style="--c:${esc(r.color)}"><span>REGLER ${c.regs[i] + 1}</span><strong>${esc(p)}</strong><em>${esc(r.car)}</em></div>`; }).join('<i>VS</i>')}</div>
+      <div class="actions"><button class="primary big" style="margin:0" data-c="race">Rennen starten</button><button data-c="call">Ansagen</button><button data-c="flip">Regler tauschen</button>
+      ${line.map((p) => `<button class="toggle" data-walk="${esc(p)}">${esc(p)} gewinnt kampflos</button>`).join('')}</div></div>`;
+  }
+  const box = (m) => `<div class="match ${d.next && m.key === d.next.key ? 'cur' : ''}">${[m.a, m.b].map((p) => `<div class="${m.winner && p === m.winner ? 'win' : m.winner ? 'lose' : ''}">${m.bye && !p ? '<i>Freilos</i>' : esc(p || '…')}</div>`).join('')}</div>`;
+  const bracket = d.rounds.length ? `<div class="scroll"><div class="bracket">${d.rounds.map((r, i) => `<div><small>${r.label.toUpperCase()}</small><div class="col">${r.matches.map(box).join('')}</div>${i === d.rounds.length - 1 && d.third ? `<small>PLATZ 3</small>${box(d.third)}` : ''}</div>`).join('')}</div></div>` : '';
+  const table = d.table ? `<h2>Tabelle</h2><table><tr><th>POS</th><th>FAHRER</th><th>RENNEN</th><th>SIEGE</th><th>NIEDERLAGEN</th><th>BESTE RUNDE</th></tr>${d.table.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b></td><td>${x.races}</td><td>${x.wins}</td><td>${x.losses}</td><td>${fmt(x.best)}</td></tr>`).join('')}</table>
+    <h2>Begegnungen</h2><div class="list">${d.matches.filter((m) => m.key[0] === 'l').map(box).join('')}</div>` : '';
+  $('#cups').innerHTML = `<div class="row2 wrap"><button data-c="list">‹ Alle Turniere</button><h2 style="margin:0 12px">${esc(c.name)}</h2><span class="dim">${MODES[c.mode]} · ${c.target} ${c.unit === 'laps' ? 'Runden' : 'Minuten'} je Rennen</span></div>
+    ${top}${bracket}${table}
+    <div class="actions">${c.results.length ? '<button data-c="undo">Letztes Ergebnis zurücknehmen</button>' : ''}<button data-c="del">Turnier löschen</button></div>`;
+}
+function addPlayer(raw) {
+  const n = raw.trim().replace(/\s+/g, ' ');
+  if (!n || draft.players.length >= 32) return;
+  if (draft.players.some((p) => p.toLowerCase() === n.toLowerCase())) { alert(`„${n}“ ist schon dabei. Bitte einen eindeutigen Namen nehmen.`); return; }
+  draft.players.push(n);
+  renderCupList();
+}
+$('#cups').addEventListener('keydown', (e) => { if (e.target.id === 'cupName' && e.key === 'Enter') { e.preventDefault(); addPlayer(e.target.value); $('#cupName').focus(); } });
+$('#cups').addEventListener('input', (e) => { if (e.target.id === 'cupTitle') draft.name = e.target.value; });
+$('#cups').addEventListener('change', (e) => { if (e.target.dataset.reg) { draft.regs[e.target.dataset.reg] = Number(e.target.value); renderCupList(); } });
+$('#cups').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const s = b.dataset, c = cups().find((x) => x.id === cupId);
+  if (s.rm) { draft.players.splice(s.rm, 1); renderCupList(); }
+  if (s.known) addPlayer(s.known);
+  if (s.set) { draft[s.set] = s.set === 'double' ? s.v === 'true' : s.v; renderCupList(); }
+  if (s.t) { draft.target = Math.min(100, Math.max(1, draft.target + Number(s.t))); renderCupList(); }
+  if (s.open) { cupId = Number(s.open); renderCups(); }
+  if (s.walk && confirm(`${s.walk} gewinnt ohne Rennen?`)) { cupResult(c.id, { key: Cup.derive(c).next.key, winner: s.walk }); renderCups(); callNext(); }
+  if (s.c === 'add') { addPlayer($('#cupName').value); $('#cupName').focus(); }
+  if (s.c === 'create') {
+    const id = Date.now(), all = cups();
+    all.unshift({ id, date: new Date().toISOString(), name: draft.name.trim() || 'Turnier vom ' + new Date().toLocaleDateString('de-DE'), mode: draft.mode, double: draft.mode !== 'ko' && draft.double,
+      unit: draft.unit, target: draft.target, regs: [...draft.regs], players: Cup.shuffle(draft.players), results: [], flip: null });
+    if (saveCups(all)) { draft.players = []; draft.name = ''; openCup(id); }
+  }
+  if (s.c === 'list') { cupId = null; Sound.hush(); renderCups(); }
+  if (s.c === 'call') callNext();
+  if (s.c === 'flip') { const k = Cup.derive(c).next.key; editCup(c.id, (x) => { x.flip = x.flip === k ? null : k; }); renderCups(); callNext(); }
+  if (s.c === 'undo' && confirm('Letztes Ergebnis zurücknehmen und das Rennen wiederholen?')) { editCup(c.id, (x) => { x.results.pop(); x.celebrated = false; x.flip = null; }); renderCups(); }
+  if (s.c === 'del' && confirm(`Turnier „${c.name}“ endgültig löschen?`)) { saveCups(cups().filter((x) => x.id !== c.id)); cupId = null; renderCups(); }
+  if (s.c === 'race') {
+    if (!link) { alert('Bitte zuerst im Fahrerlager die Bahn verbinden oder den Demo-Modus wählen.'); return; }
+    const m = Cup.derive(c).next, [first, second] = Cup.lineup(c, m);
+    startRace({ mode: c.unit, target: c.target, minLap: 2000, autoAdd: false },
+      [first, second].map((name, i) => Object.assign(entry(c.regs[i]), { name })), { id: c.id, name: c.name, label: m.label, key: m.key, first, second });
+  }
 });
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
 renderGrid();

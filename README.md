@@ -23,6 +23,11 @@ im Archiv kann man sie als Datei sichern. Tipp: Am iPad die automatische Sperre 
 - **Sektorzeiten:** Mit einer oder zwei Carrera Check Lanes erscheinen S1 bis S3 von selbst, sobald
   das erste Auto darüberfährt. Ohne Check Lane bleiben die Spalten weg.
 
+## Turniere, Ton und Ansagen
+- **Turniere:** Fahrer eintragen, Modus wählen (K.o., Liga, Liga + Finale), auslosen. Die App sagt vor jedem
+  Rennen an, wer welchen Regler bekommt, und verteilt die Regler ausgeglichen. Es fahren immer zwei gegeneinander.
+- **Ton:** Soundeffekte und Sprachansagen lassen sich im Fahrerlager und im Rennen abschalten.
+
 ## Entwicklung
 `node test.js` prüft Protokoll und Rennlogik. Das Protokoll stammt aus
 [carreralib](https://github.com/tkem/carreralib) von Thomas Kemmer (MIT).

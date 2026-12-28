@@ -40,4 +40,21 @@ let b = C.addToBoard([], { name: 'A', car: 'X', track: '', best: 5000 });
 b = C.addToBoard(b, { name: 'A', car: 'X', track: '', best: 6000 });
 b = C.addToBoard(b, { name: 'A', car: 'Y', track: '', best: 4000 });
 assert.deepStrictEqual(b.map((x) => x.best), [4000, 5000]);
+// Turniere: jedes Feld von 2 bis 17 Fahrern komplett durchspielen
+const T = require('./cup.js');
+for (const mode of ['ko', 'league', 'final']) for (const double of [false, true]) for (let n = 2; n <= 17; n++) {
+  const cup = { mode, double, players: Array.from({ length: n }, (_, i) => 'P' + i), results: [] };
+  let d = T.derive(cup), left = d.left, seen = new Set();
+  while (d.next) {
+    const m = d.next, [first, second] = T.lineup(cup, m);
+    assert.ok(first && second && first !== second && !seen.has(m.key)); seen.add(m.key);
+    if (m.back) assert.strictEqual(first, cup.results.find((r) => r.key === m.back).second);
+    cup.results.push({ key: m.key, winner: Math.random() < 0.5 ? first : second, first, second, best: { [first]: 5000, [second]: 5100 } });
+    d = T.derive(cup);
+    assert.strictEqual(d.left, --left);
+  }
+  assert.strictEqual(left, 0); assert.ok(d.ranking && new Set(d.ranking).size === d.ranking.length && !d.ranking.includes(undefined));
+  const pairs = n * (n - 1) / 2 * (double ? 2 : 1);
+  assert.strictEqual(seen.size, mode === 'ko' ? n - 1 + (n >= 4 ? 1 : 0) : pairs + (mode === 'final' ? (n >= 5 ? 4 : 1) : 0));
+}
 console.log('Alle Tests ok');

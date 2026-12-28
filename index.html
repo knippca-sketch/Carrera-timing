@@ -8,13 +8,14 @@
 <title>Carrera Timing</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
   <div class="brand"><i></i>CARRERA <b>TIMING</b></div>
   <nav>
     <button data-view="setup" class="on">Fahrerlager</button>
+    <button data-view="cups">Turniere</button>
     <button data-view="board">Bestenliste</button>
     <button data-view="history">Archiv</button>
   </nav>
@@ -26,7 +27,7 @@
     <button id="btnBle" class="primary">Bahn verbinden</button>
     <button id="btnAll">Alle Geräte suchen</button>
     <button id="btnDemo">Demo ohne Bahn</button>
-    <p id="hint"></p><small style="color:var(--dim)">Version 4</small>
+    <p id="hint"></p><small style="color:var(--dim)">Version 5</small>
   </section>
   <section id="grid"></section>
   <section id="options">
@@ -35,6 +36,9 @@
     <label>Strecke <input id="track" maxlength="30" placeholder="z. B. Weihnachtsbaum-GP"></label>
     <label class="check" id="demoLanesBox" hidden><input type="checkbox" id="demoLanes"> Demo mit Check Lanes</label>
     <label class="check" id="useCuBox"><input type="checkbox" id="useCu" checked> Startampel der Bahn mitsteuern</label>
+    <label class="check"><input type="checkbox" id="sounds"> Soundeffekte</label>
+    <label class="check"><input type="checkbox" id="speech"> Sprachansagen</label>
+    <button id="btnSound" class="toggle">Ton testen</button>
     <button id="btnStart" class="primary big">Rennen starten</button>
   </section>
 </main>
@@ -43,7 +47,7 @@
   <div id="raceHead">
     <div><small id="rcLabel">RUNDE</small><strong id="rcValue">0</strong></div>
     <div id="fastest"><small>SCHNELLSTE RUNDE</small><strong id="flValue">–</strong><span id="flName"></span></div>
-    <div class="ctrl"><button id="btnPause">Pause</button><button id="btnStop">Beenden</button></div>
+    <div class="ctrl"><button id="btnMute" aria-label="Ton an oder aus">🔊</button><button id="btnPause">Pause</button><button id="btnStop">Beenden</button></div>
   </div>
   <div class="row head" id="towerHead"></div>
   <div id="tower"></div>
@@ -55,9 +59,12 @@
 <main id="result" hidden></main>
 <main id="history" hidden></main>
 <main id="board" hidden></main>
+<main id="cups" hidden></main>
 
-<script src="core.js?v=4"></script>
-<script src="link.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="core.js?v=5"></script>
+<script src="link.js?v=5"></script>
+<script src="sound.js?v=5"></script>
+<script src="cup.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
