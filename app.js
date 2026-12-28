@@ -9,7 +9,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { alert('Speichern nicht möglich. Bitte im Archiv exportieren und alte Rennen löschen.'); return false; } };
 
 const cfg = Object.assign({
-  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true,
+  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '',
   drivers: COLORS.map((color, i) => ({ address: i, name: '', car: '', color, photo: '', active: false })),
 }, load('ct.cfg', {}));
 const persist = () => save('ct.cfg', cfg);
@@ -125,17 +125,30 @@ $('#demoLanes').addEventListener('change', (e) => { if (link && link.demo) link.
 $('#useCu').checked = cfg.useCu;
 $('#useCu').addEventListener('change', (e) => { cfg.useCu = e.target.checked; persist(); });
 function syncSound() {
-  Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
+  Sound.voice = cfg.voice; Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
   $('#sounds').checked = cfg.sounds; $('#speech').checked = cfg.speech;
   $('#btnMute').textContent = cfg.sounds || cfg.speech ? '🔊' : '🔇';
 }
+const TEST = 'Schnellste Runde! Und jetzt geht es in die letzte Kurve.';
+function fillVoices() {
+  const all = Sound.voices(), el = $('#voice');
+  el.hidden = !all.length;
+  el.innerHTML = all.map((v) => `<option value="${esc(v.voiceURI)}">${esc(v.name.replace(/\s*\((premium|enhanced|erweitert)\)/i, ''))} · ${Sound.quality(v)}</option>`).join('');
+  el.value = all.some((v) => v.voiceURI === cfg.voice) ? cfg.voice : all[0] ? all[0].voiceURI : '';
+}
+fillVoices();
+if (window.speechSynthesis) {
+  if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', fillVoices);
+  setTimeout(fillVoices, 1200);
+}
+$('#voice').addEventListener('change', (e) => { cfg.voice = Sound.voice = e.target.value; persist(); Sound.say(TEST, true); });
 for (const k of ['sounds', 'speech']) $('#' + k).addEventListener('change', (e) => { cfg[k] = e.target.checked; persist(); syncSound(); });
 $('#btnMute').addEventListener('click', () => {
   const on = !(cfg.sounds || cfg.speech);
   cfg.sounds = cfg.speech = on; persist(); syncSound();
   if (!on) Sound.hush();
 });
-$('#btnSound').addEventListener('click', () => { Sound.play('fastest'); Sound.say('Willkommen an der Rennstrecke!', true, 600); });
+$('#btnSound').addEventListener('click', () => { Sound.play('fastest'); fillVoices(); Sound.say(TEST, true, 600); });
 syncSound();
 $('#btnBle').addEventListener('click', () => connect(false));
 $('#btnAll').addEventListener('click', () => connect(false, true));

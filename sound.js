@@ -1,7 +1,7 @@
 /* Soundeffekte (im Browser erzeugt, keine Dateien) und Sprachansagen. */
 (function () {
 'use strict';
-const S = { sounds: true, speech: true };
+const S = { sounds: true, speech: true, voice: '', };
 let ctx = null, keep = null, busy = 0;
 function unlock() {
   try {
@@ -34,10 +34,21 @@ function play(name) {
   unlock();
   if (ctx) try { FX[name](); } catch (e) { /* ohne Ton weiter */ }
 }
-function voice() {
-  const de = speechSynthesis.getVoices().filter((v) => /^de/i.test(v.lang));
-  return de.find((v) => /premium|enhanced|erweitert/i.test(v.name)) || de.find((v) => v.lang === 'de-DE') || de[0];
+/* Deutsche Stimmen, natürlichste zuerst. Die blechernen Eloquence-Stimmen (Eddy, Flo, Oma ...) landen hinten. */
+const ROBOT = /eloquence|\b(eddy|flo|grandma|grandpa|gro(ß|ss)mutter|gro(ß|ss)vater|oma|opa|reed|rocko|sandy|shelley)\b/i;
+const score = (v) => {
+  const id = v.voiceURI + ' ' + v.name;
+  if (/premium/i.test(id)) return 0;
+  if (/enhanced|erweitert|natural|neural|siri/i.test(id)) return 1;
+  if (ROBOT.test(id)) return 9;
+  return /google/i.test(id) ? 2 : 3;
+};
+function voices() {
+  if (!window.speechSynthesis) return [];
+  return speechSynthesis.getVoices().filter((v) => /^de/i.test(v.lang)).sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
 }
+const quality = (v) => ['Premium', 'Erweitert'][score(v)] || (score(v) === 9 ? 'Roboter' : 'Standard');
+const voice = () => { const all = voices(); return all.find((v) => v.voiceURI === S.voice) || all[0]; };
 /* wichtig = laufende Ansage abbrechen; sonst entfällt die Ansage, wenn gerade gesprochen wird */
 function say(text, important, delay = 0) {
   if (!S.speech || !window.speechSynthesis) return false;
@@ -48,7 +59,7 @@ function say(text, important, delay = 0) {
   say.timer = setTimeout(() => {
     const u = new SpeechSynthesisUtterance(text), v = voice();
     u.lang = 'de-DE'; if (v) u.voice = v;
-    u.rate = 1.05;
+    u.rate = 1;
     u.onend = () => { busy = 0; };
     keep = u;                              // sonst räumt Safari die Ansage zu früh weg
     speechSynthesis.speak(keep);
@@ -57,5 +68,5 @@ function say(text, important, delay = 0) {
 }
 function hush() { clearTimeout(say.timer); busy = 0; if (window.speechSynthesis) speechSynthesis.cancel(); }
 if (window.speechSynthesis) speechSynthesis.getVoices();
-window.Sound = Object.assign(S, { play, say, hush });
+window.Sound = Object.assign(S, { play, say, hush, voices, quality });
 })();
