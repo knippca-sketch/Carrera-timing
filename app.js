@@ -9,7 +9,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { alert('Speichern nicht möglich. Bitte im Archiv exportieren und alte Rennen löschen.'); return false; } };
 
 const cfg = Object.assign({
-  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '',
+  mode: 'laps', laps: 10, minutes: 5, track: '', useCu: true, sounds: true, speech: true, voice: '', clips: true,
   drivers: COLORS.map((color, i) => ({ address: i, name: '', car: '', color, photo: '', active: false })),
 }, load('ct.cfg', {}));
 const persist = () => save('ct.cfg', cfg);
@@ -29,6 +29,7 @@ function show(id) {
   if (id === 'history') renderHistory();
   if (id === 'board') renderBoard();
   if (id === 'cups') renderCups();
+  if (id === 'studio') renderStudio(); else studioStop();
   window.scrollTo(0, 0);
 }
 
@@ -125,7 +126,7 @@ $('#demoLanes').addEventListener('change', (e) => { if (link && link.demo) link.
 $('#useCu').checked = cfg.useCu;
 $('#useCu').addEventListener('change', (e) => { cfg.useCu = e.target.checked; persist(); });
 function syncSound() {
-  Sound.voice = cfg.voice; Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
+  Sound.clips = cfg.clips; Sound.voice = cfg.voice; Sound.sounds = cfg.sounds; Sound.speech = cfg.speech;
   $('#sounds').checked = cfg.sounds; $('#speech').checked = cfg.speech;
   $('#btnMute').textContent = cfg.sounds || cfg.speech ? '🔊' : '🔇';
 }
@@ -289,20 +290,20 @@ function announce(ev) {
     if (race.flag && lead.finished && !said.win) {
       said.win = true;
       Sound.play('finish');
-      Sound.say(race.drivers.length > 1 ? `${lead.name} gewinnt das Rennen!` : `${lead.name} ist im Ziel!`, true, 1900);
+      Sound.say(race.drivers.length > 1 ? `${lead.name} gewinnt das Rennen!` : `${lead.name} ist im Ziel!`, true, 1900, ['@' + lead.name, race.drivers.length > 1 ? 'win' : 'goal']);
       return;
     }
     if (said.win) return;
     if (race.mode === 'laps' && race.target > 1 && ev.d === lead && ev.d.laps === race.target - 1 && !said.last) {
       said.last = true;
       Sound.play('last');
-      Sound.say(`Letzte Runde! ${lead.name} führt.`, true, 500);
+      Sound.say(race.drivers.length > 1 ? `Letzte Runde! ${lead.name} liegt vorn!` : 'Letzte Runde!', true, 500, race.drivers.length > 1 ? ['last', '@' + lead.name, 'ahead'] : ['last']);
       return;
     }
   }
-  if (ev.fastest && ev.d.laps > 1) { Sound.play('fastest'); Sound.say(`Schnellste Runde, ${ev.d.name}: ${spoken(ev.t)}`, false, 450); }
+  if (ev.fastest && ev.d.laps > 1) { Sound.play('fastest'); Sound.say(`Schnellste Runde, ${ev.d.name}: ${spoken(ev.t)}`, false, 450, ['fastest', '@' + ev.d.name]); }
   else if (ev.personal && ev.d.laps > 1) Sound.play('personal');
-  if (race.mode !== 'free' && before != null && before !== lead.address) Sound.say(`${lead.name} übernimmt die Führung!`, false, 200);
+  if (race.mode !== 'free' && before != null && before !== lead.address) Sound.say(`${lead.name} übernimmt die Führung!`, false, 200, ['@' + lead.name, 'lead']);
 }
 function handle(ev) {
   if (!ev) return;
@@ -370,8 +371,8 @@ function head() {
     const left = race.target * 60000 - elapsed();
     $('#rcLabel').textContent = race.flag ? 'ZIELFLAGGE' : 'RESTZEIT';
     $('#rcValue').textContent = clock(left);
-    if (phase === 'running' && race.target > 1 && left <= 60000 && left > 55000 && !race.said.minute) { race.said.minute = true; Sound.say('Noch eine Minute!', true); }
-    if (left <= 0 && phase === 'running' && !race.flag) { race.timeUp(); Sound.play('last'); Sound.say('Zeit abgelaufen! Runde zu Ende fahren.', true, 500); banner('🏁 Zeit abgelaufen, letzte Runde zu Ende fahren'); }
+    if (phase === 'running' && race.target > 1 && left <= 60000 && left > 55000 && !race.said.minute) { race.said.minute = true; Sound.say('Noch eine Minute!', true, 0, ['minute']); }
+    if (left <= 0 && phase === 'running' && !race.flag) { race.timeUp(); Sound.play('last'); Sound.say('Die Zeit ist abgelaufen! Runde noch zu Ende fahren!', true, 500, ['timeup']); banner('🏁 Zeit abgelaufen, letzte Runde zu Ende fahren'); }
   }
 }
 setInterval(() => { if (phase === 'running') head(); }, 200);
@@ -469,7 +470,7 @@ $('#history').addEventListener('click', (e) => {
   if (id) showResult(load('ct.races', []).find((r) => r.id === Number(id)));
   if (a === 'import') $('#history input[type=file]').click();
   if (a === 'export') {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ races: load('ct.races', []), board: board(), cups: cups() }, null, 1)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ races: load('ct.races', []), board: board(), cups: cups(), clips: Clips.dump() }, null, 1)], { type: 'application/json' }));
     const link_ = Object.assign(document.createElement('a'), { href: url, download: 'carrera-rennen.json' });
     link_.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
@@ -485,9 +486,97 @@ $('#history').addEventListener('change', async (e) => {
     save('ct.board', b);
     const known = new Map([...cups(), ...(data.cups || []).filter((c) => Number.isFinite(c.id) && Array.isArray(c.players) && Array.isArray(c.results))].map((c) => [c.id, c]));
     saveCups([...known.values()].sort((a, c) => c.id - a.id));
+    await Clips.restore(data.clips);
     renderHistory();
   } catch (err) { alert('Die Datei ließ sich nicht lesen.'); }
 });
+/* ---------- Eigene Ansagen aufnehmen ---------- */
+const studio = { cur: 'fastest', rec: null, note: '', extra: [] };
+$('#btnStudio').addEventListener('click', () => show('studio'));
+function studioNames() {
+  const seen = new Map();
+  for (const n of [...cfg.drivers.filter((d) => d.active || d.name.trim()).map((d) => nameOf(d).trim()), ...draft.players, ...cups().flatMap((c) => c.players), ...board().map((e) => e.name), ...Clips.names(), ...studio.extra]) {
+    if (n && !seen.has(Clips.nameId(n))) seen.set(Clips.nameId(n), n);
+  }
+  return [...seen.values()];
+}
+function studioGroups() {
+  const g = Clips.GROUPS.map(([title_, l]) => [title_, l.map(([id, text, hint]) => ({ id, text, hint }))]);
+  g.splice(2, 0, ['Fahrernamen', studioNames().map((n) => ({ id: Clips.nameId(n), text: n, hint: 'Nur den Namen, fröhlich und mit Schwung.' }))]);
+  return g;
+}
+function renderStudio() {
+  const groups = studioGroups(), all = groups.flatMap(([, l]) => l), main = groups.slice(0, 3).flatMap(([, l]) => l);
+  const cur = all.find((x) => x.id === studio.cur) || all[0], has = Clips.has(cur.id), mic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  studio.cur = cur.id;
+  $('#studio').innerHTML = `<div class="row2 wrap"><button data-s="back">‹ Fahrerlager</button><h2 style="margin:0 12px">Eigene Ansagen</h2><span class="dim">${main.filter((x) => Clips.has(x.id)).length} von ${main.length} aufgenommen</span>
+      <label class="check" style="margin-left:auto"><input type="checkbox" id="useClips" ${cfg.clips ? 'checked' : ''}> Aufnahmen verwenden</label></div>
+    <div class="booth ${studio.rec ? 'live' : ''}"><small>${studio.rec ? 'AUFNAHME LÄUFT, JETZT SPRECHEN' : 'BITTE SPRECHEN'}</small><strong>„${esc(cur.text)}“</strong><p class="dim">${esc(cur.hint)}</p>
+      <div class="actions">${mic ? `<button class="primary big" style="margin:0" data-s="rec">${studio.rec ? '■ Stopp' : has ? '● Neu aufnehmen' : '● Aufnehmen'}</button>` : ''}
+      ${studio.rec ? '' : `<button data-s="play" ${has ? '' : 'disabled'}>▶ Anhören</button><button data-s="next">Weiter ›</button><button class="toggle" data-s="file">Datei laden</button>${has ? '<button class="toggle" data-s="del">Löschen</button>' : ''}`}</div>
+      <input type="file" id="clipFile" accept="audio/*,.m4a,.mp3,.wav" hidden><p>${esc(studio.note || (mic ? '' : 'Dieser Browser gibt das Mikrofon nicht frei. Nehmt die Sätze mit „Sprachmemos“ auf, sichert sie in „Dateien“ und tippt auf „Datei laden“.'))}</p></div>
+    ${groups.map(([t, l]) => `<small>${t.toUpperCase()}</small><div class="chips" style="margin-bottom:12px">${l.map((x) => `<button class="chip ${x.id === cur.id ? 'cur' : ''} ${Clips.has(x.id) ? 'has' : ''}" data-clip="${esc(x.id)}">${Clips.has(x.id) ? '✓ ' : ''}${esc(x.text)}</button>`).join('')}${t === 'Fahrernamen' ? '<button class="chip" data-s="name">+ Name</button>' : ''}</div>`).join('')}
+    <p class="dim">Was fehlt, spricht weiter die Computerstimme. Sichern könnt ihr die Aufnahmen im Archiv mit „Sicherung exportieren“.</p>`;
+}
+async function keepClip(id, label, blob) {
+  const ctx = Sound.context();
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const pcm = Clips.prepare(buf.getChannelData(0), buf.sampleRate);
+  if (!pcm) { studio.note = 'Da war nichts zu hören. Bitte noch einmal, etwas näher am iPad.'; return; }
+  await Clips.put(id, label, pcm);
+  studio.note = 'Gespeichert.';
+  Sound.playClip(pcm);
+}
+async function studioRec() {
+  if (studio.rec) { studio.rec.stop(); return; }
+  const id = studio.cur, label = studioGroups().flatMap(([, l]) => l).find((x) => x.id === id).text;
+  Sound.hush(); studio.note = '';
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {
+    studio.note = 'Kein Zugriff aufs Mikrofon. Bitte in den iPad-Einstellungen bei Bluefy das Mikrofon erlauben, oder „Datei laden“ nutzen.';
+    renderStudio(); return;
+  }
+  const rec = new MediaRecorder(stream), chunks = [];
+  const limit = setTimeout(() => rec.state !== 'inactive' && rec.stop(), 9000);
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    clearTimeout(limit);
+    stream.getTracks().forEach((t) => t.stop());
+    studio.rec = null;
+    if (!rec.drop) try { await keepClip(id, label, new Blob(chunks, { type: rec.mimeType })); } catch (e) { studio.note = 'Die Aufnahme ließ sich nicht verarbeiten: ' + e.message; }
+    if (!$('#studio').hidden) renderStudio();
+  };
+  studio.rec = rec;
+  rec.start();
+  renderStudio();
+}
+function studioStop() { if (studio.rec) { studio.rec.drop = true; studio.rec.stop(); } }
+$('#studio').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const s = b.dataset.s;
+  if (s === 'back') { show('setup'); return; }
+  if (s === 'rec') { studioRec(); return; }
+  if (studio.rec) return;
+  if (b.dataset.clip) { studio.cur = b.dataset.clip; studio.note = ''; renderStudio(); window.scrollTo(0, 0); }
+  if (s === 'play') Sound.playClip(Clips.get(studio.cur).pcm);
+  if (s === 'file') $('#clipFile').click();
+  if (s === 'del' && confirm('Diese Aufnahme löschen?')) { await Clips.remove(studio.cur); studio.note = ''; renderStudio(); }
+  if (s === 'next') {
+    const l = studioGroups().flatMap(([, x]) => x), i = l.findIndex((x) => x.id === studio.cur), rest = [...l.slice(i + 1), ...l.slice(0, i)];
+    studio.cur = (rest.find((x) => !Clips.has(x.id)) || rest[0]).id; studio.note = ''; renderStudio();
+  }
+  if (s === 'name') { const n = (prompt('Welcher Name?') || '').trim().slice(0, 18); if (n) { studio.extra.push(n); studio.cur = Clips.nameId(n); studio.note = ''; renderStudio(); } }
+});
+$('#studio').addEventListener('change', async (e) => {
+  if (e.target.id === 'useClips') { cfg.clips = e.target.checked; persist(); syncSound(); }
+  if (e.target.id === 'clipFile' && e.target.files[0]) {
+    const x = studioGroups().flatMap(([, l]) => l).find((y) => y.id === studio.cur);
+    try { await keepClip(x.id, x.text, e.target.files[0]); } catch (err) { studio.note = 'Diese Datei ließ sich nicht lesen. Bitte M4A, MP3 oder WAV nehmen.'; }
+    renderStudio();
+  }
+});
+
 /* ---------- Turniere ---------- */
 const MODES = { ko: 'K.o.-System', league: 'Liga', final: 'Liga + Finale' };
 const cups = () => load('ct.cups', []);
@@ -503,10 +592,11 @@ function callNext() {
   if (!c) return;
   const d = Cup.derive(c);
   if (d.ranking) {
-    if (!c.celebrated) { editCup(c.id, (x) => { x.celebrated = true; }); Sound.play('finish'); Sound.say(`${d.ranking[0]} gewinnt das Turnier! Herzlichen Glückwunsch!`, true, 1900); }
+    if (!c.celebrated) { editCup(c.id, (x) => { x.celebrated = true; }); Sound.play('finish'); Sound.say(`${d.ranking[0]} gewinnt das Turnier! Herzlichen Glückwunsch!`, true, 1900, ['@' + d.ranking[0], 'cupwin']); }
   } else if (d.next) {
     const [p, q] = Cup.lineup(c, d.next);
-    Sound.say(`${d.next.label}: ${p} gegen ${q}. Regler ${c.regs[0] + 1} geht an ${p}. Regler ${c.regs[1] + 1} geht an ${q}.`, true, 200);
+    Sound.say(`${d.next.label}: ${p} gegen ${q}. Regler ${c.regs[0] + 1} geht an ${p}. Regler ${c.regs[1] + 1} geht an ${q}.`, true, 200,
+      [{ Achtelfinale: 'r16', Viertelfinale: 'r8', Halbfinale: 'r4', Finale: 'final', 'Rennen um Platz 3': 'third' }[d.next.label] || 'next', '@' + p, 'vs', '@' + q, 'reg' + (c.regs[0] + 1), '@' + p, 'reg' + (c.regs[1] + 1), '@' + q]);
   }
 }
 function renderCups() {

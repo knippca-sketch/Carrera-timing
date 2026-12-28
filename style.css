@@ -86,3 +86,6 @@ th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
 .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-bottom:14px}
 @media (max-width:1080px){header{gap:10px;padding:10px 12px}nav button{padding:9px 12px;font-size:16px}.pill{font-size:14px;padding:5px 10px}}
 @media (max-width:900px){header{flex-wrap:wrap}nav{order:3;width:100%;margin:0}nav button{flex:1}.pill{margin-left:auto}.form{grid-template-columns:1fr}.duel strong{font-size:30px}}
+.booth{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:16px 20px;margin:14px 0 18px;text-align:center}.booth.live{border-color:var(--red);box-shadow:0 0 24px rgba(225,6,0,.45)}
+.booth strong{display:block;font-size:36px;font-style:italic;line-height:1.2;margin:8px 0}.booth .actions{justify-content:center}.booth p{min-height:1.3em}
+.chip.has{border-color:var(--green)}.chip.cur{background:var(--red);border-color:var(--red)}

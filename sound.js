@@ -1,7 +1,7 @@
 /* Soundeffekte (im Browser erzeugt, keine Dateien) und Sprachansagen. */
 (function () {
 'use strict';
-const S = { sounds: true, speech: true, voice: '', };
+const S = { sounds: true, speech: true, voice: '', clips: true };
 let ctx = null, keep = null, busy = 0;
 function unlock() {
   try {
@@ -49,24 +49,63 @@ function voices() {
 }
 const quality = (v) => ['Premium', 'Erweitert'][score(v)] || (score(v) === 9 ? 'Roboter' : 'Standard');
 const voice = () => { const all = voices(); return all.find((v) => v.voiceURI === S.voice) || all[0]; };
-/* wichtig = laufende Ansage abbrechen; sonst entfällt die Ansage, wenn gerade gesprochen wird */
-function say(text, important, delay = 0) {
-  if (!S.speech || !window.speechSynthesis) return false;
-  if (!important && Date.now() < busy) return false;
-  busy = Date.now() + delay + 900 + text.length * 75;
-  if (important) speechSynthesis.cancel();
-  clearTimeout(say.timer);
-  say.timer = setTimeout(() => {
+let run = 0, src = null;
+function playClip(pcm) {
+  return new Promise((done) => {
+    unlock();
+    if (!ctx) { done(); return; }
+    const b = ctx.createBuffer(1, pcm.length, Clips.RATE), d = b.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+    src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination);
+    src.onended = done; src.start();
+    setTimeout(done, pcm.length / Clips.RATE * 1000 + 400);   // falls onended ausbleibt
+  });
+}
+function speak(text) {
+  return new Promise((done) => {
+    if (!window.speechSynthesis) { done(); return; }
     const u = new SpeechSynthesisUtterance(text), v = voice();
     u.lang = 'de-DE'; if (v) u.voice = v;
     u.rate = 1;
-    u.onend = () => { busy = 0; };
-    keep = u;                              // sonst räumt Safari die Ansage zu früh weg
-    speechSynthesis.speak(keep);
+    u.onend = u.onerror = done;
+    keep = u;                                // sonst räumt Safari die Ansage zu früh weg
+    speechSynthesis.speak(u);
+    setTimeout(done, 2500 + text.length * 110);
+  });
+}
+/* parts: Kennungen aus clips.js oder '@Name'. Gibt es keinen der festen Sätze als Aufnahme, spricht die Computerstimme text. */
+function plan(text, parts) {
+  if (!parts || !S.clips || !parts.some((p) => p[0] !== '@' && Clips.has(p))) return [{ text }];
+  const out = [];
+  for (const p of parts) {
+    const clip = Clips.get(p[0] === '@' ? Clips.nameId(p.slice(1)) : p), t = p[0] === '@' ? p.slice(1) : Clips.TEXT.get(p);
+    if (clip) out.push({ pcm: clip.pcm });
+    else if (out.length && out[out.length - 1].text) out[out.length - 1].text += ' ' + t;
+    else out.push({ text: t });
+  }
+  return out;
+}
+function stop() {
+  run++; clearTimeout(say.timer); busy = 0;
+  if (src) { try { src.stop(); } catch (e) { /* schon zu Ende */ } src = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+/* wichtig = laufende Ansage abbrechen; sonst entfällt die Ansage, wenn gerade gesprochen wird */
+function say(text, important, delay = 0, parts = null) {
+  if (!S.speech) return false;
+  if (!important && Date.now() < busy) return false;
+  if (important) stop();
+  const me = ++run, list = plan(text, parts);
+  busy = Date.now() + delay + 20000;
+  say.timer = setTimeout(async () => {
+    for (const p of list) {
+      if (me !== run) return;
+      await (p.pcm ? playClip(p.pcm) : speak(p.text));
+    }
+    if (me === run) busy = 0;
   }, Math.max(60, delay));
   return true;
 }
-function hush() { clearTimeout(say.timer); busy = 0; if (window.speechSynthesis) speechSynthesis.cancel(); }
 if (window.speechSynthesis) speechSynthesis.getVoices();
-window.Sound = Object.assign(S, { play, say, hush, voices, quality });
+window.Sound = Object.assign(S, { play, say, hush: stop, voices, quality, playClip: (pcm) => { stop(); return playClip(pcm); }, context: () => { unlock(); return ctx; } });
 })();

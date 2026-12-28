@@ -28,6 +28,8 @@ im Archiv kann man sie als Datei sichern. Tipp: Am iPad die automatische Sperre 
   Rennen an, wer welchen Regler bekommt, und verteilt die Regler ausgeglichen. Es fahren immer zwei gegeneinander.
 - **Ton:** Soundeffekte und Sprachansagen lassen sich im Fahrerlager und im Rennen abschalten.
 
+- **Eigene Ansagen:** Unter „🎙 Eigene Ansagen“ kann man die Sätze selbst einsprechen. Fehlende spricht die Computerstimme.
+
 ## Entwicklung
 `node test.js` prüft Protokoll und Rennlogik. Das Protokoll stammt aus
 [carreralib](https://github.com/tkem/carreralib) von Thomas Kemmer (MIT).
