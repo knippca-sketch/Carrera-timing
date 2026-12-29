@@ -14,9 +14,9 @@ const cfg = Object.assign({
 }, load('ct.cfg', {}));
 /* Fahrzeuge: feste Vorlagen, eigene kommen dazu */
 const CARS = [
-  { id: 'audi-8', name: '#8 Audi R8 LMS GT3 evo II', photo: 'cars/audi-8.jpg', color: '#1e3cff' },
-  { id: 'porsche-75', name: '#75 Porsche 911 GT3 R', photo: 'cars/porsche-75.jpg', color: '#b04dff' },
-  { id: 'porsche-24', name: '#24 Porsche 911 GT3 R', photo: 'cars/porsche-24.svg', color: '#12a05c' },
+  { id: 'audi-8', name: '#8 Audi R8 LMS GT3 evo II', photo: 'cars/audi-8.jpg?v=2', color: '#1e3cff' },
+  { id: 'porsche-75', name: '#75 Porsche 911 GT3 R', photo: 'cars/porsche-75.jpg?v=2', color: '#b04dff' },
+  { id: 'porsche-24', name: '#24 Porsche 911 GT3 R', photo: 'cars/porsche-24.jpg?v=2', color: '#12a05c' },
 ];
 const guessCar = (t) => (/75/.test(t) ? 'porsche-75' : /24/.test(t) ? 'porsche-24' : /audi|r8|#\s*8\b/i.test(t) ? 'audi-8' : null);
 if (!cfg.cars) { // einmalig: bisher frei eingetippte Fahrzeuge übernehmen
@@ -26,7 +26,6 @@ if (!cfg.cars) { // einmalig: bisher frei eingetippte Fahrzeuge übernehmen
     if (!t && !d.photo) continue;
     let c = cfg.cars.find((x) => x.id === guessCar(t)) || cfg.cars.find((x) => x.name === t);
     if (!c) { c = { id: 'c' + Date.now() + d.address, name: t || 'Fahrzeug ' + (d.address + 1), photo: d.photo || '', color: d.color }; cfg.cars.push(c); }
-    else if (d.photo && c.id === 'porsche-24') c.photo = d.photo;
     d.carId = c.id;
   }
   const names = (x) => { const c = CARS.find((y) => y.id === guessCar(x.car || '')); return c ? { ...x, car: c.name } : x; };
@@ -44,6 +43,10 @@ function renumber() { // Fahrzeuge, Bestenliste und Archiv einheitlich
   save('ct.cfg', cfg);
 }
 if (!cfg.numFirst) renumber();
+if (cfg.photos !== 2) { // eigene Fotos der drei Autos vom 29.12. einmalig übernehmen
+  for (const c of cfg.cars) { const s = CARS.find((x) => x.id === c.id); if (s) c.photo = s.photo; }
+  cfg.photos = 2; save('ct.cfg', cfg);
+}
 const carOf = (d) => cfg.cars.find((c) => c.id === d.carId);
 function syncCars() { for (const d of cfg.drivers) { const c = carOf(d); if (!c) d.carId = ''; d.car = c ? c.name : ''; d.photo = c ? c.photo : ''; } }
 syncCars();
@@ -237,7 +240,7 @@ $('#btnMute').addEventListener('click', () => {
   if (!on) Sound.hush();
 });
 $('#btnSound').addEventListener('click', () => { Sound.play('fastest'); fillVoices(); sample(600);
-  setTimeout(() => { $('#hint').textContent = 'Nichts zu hören? Lautstärke am iPad hochdrehen und Kopfhörer oder Bluetooth-Lautsprecher prüfen. Technik: ' + Sound.status(); }, 1500); });
+  setTimeout(() => { $('#hint').textContent = 'Nichts zu hören? Lautstärke am iPad hochdrehen und Kopfhörer oder Bluetooth-Lautsprecher prüfen. Technik: ' + Sound.status(); }, 6000); });
 syncSound();
 $('#btnBle').addEventListener('click', () => connect(false));
 $('#btnAll').addEventListener('click', () => connect(false, true));
@@ -252,8 +255,6 @@ $('#hint').textContent = BleLink.supported()
 function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 function lamps(n, text) {
-  if (n > lamps.lit) Sound.play('light');
-  lamps.lit = n;
   document.querySelectorAll('.lamps i').forEach((l, i) => l.classList.toggle('lit', i < n));
   if (text != null) $('#lightText').textContent = text;
 }
@@ -299,7 +300,6 @@ function go() {
   else { startedAt = performance.now(); pausedSum = 0; }
   phase = 'running';
   lamps(0, 'LOS!');
-  if (race.mode !== 'free') Sound.play('go');
   later(() => { $('#lights').hidden = true; }, 500);
 }
 $('#btnStart').addEventListener('click', () => {
@@ -314,6 +314,7 @@ async function startRace(opts, entries, cup) {
   race.track = cfg.track.trim();
   race.cup = cup || null;
   race.said = {};
+  Sound.racing = true;
   lastKey = '';
   Sound.hush();
   if (cfg.speech && cfg.natural) Voice.preload(entries.map((e) => e.name));
@@ -356,12 +357,13 @@ $('#btnStop').addEventListener('click', () => {
   if (confirm('Rennen jetzt beenden und speichern?')) finish();
 });
 function quit() {
-  clearTimers(); release(); phase = 'idle'; race = null;
+  clearTimers(); release(); phase = 'idle'; race = null; Sound.racing = false;
   $('#banner').hidden = true; $('#lights').hidden = true;
   if (wake) wake.release().catch(() => {});
 }
 
 /* ---------- Rennen ---------- */
+Sound.onBlocked = () => { if (race) banner('Ton gesperrt: bitte einmal aufs iPad tippen'); };
 let bannerTimer;
 function banner(text, stay) {
   const b = $('#banner');

@@ -5,13 +5,16 @@ const S = { sounds: true, speech: true, voice: '', clips: true, natural: true, h
 let ctx = null, keep = null, busy = 0;
 /* iPad: Web-Töne laufen sonst wie Klingeltöne und sind im Stummmodus weg. Zwei Gegenmittel:
    Wiedergabe-Modus anfordern (neuere iPads) und eine stille Tonspur mitlaufen lassen (ältere). */
-function silence() {
-  const n = 4000, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); });
+const RATE = 24000;
+function wav(data, rate) {
+  const n = data.length, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); });
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, data[i])) * 32767, true);
   return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
 }
-let carrier = null, spare = null, mic = false;
+const silence = () => wav(new Float32Array(4000), 8000);
+let carrier = null, speaker = null, mic = false, stale = false, talking = false, way = 'noch nichts gesprochen', raceWay = '', fxTrack = null;
 function player(loop) {
   const a = document.createElement('audio');
   a.setAttribute('playsinline', ''); a.setAttribute('x-webkit-airplay', 'deny'); a.preload = 'auto'; a.loop = loop; a.src = silence();
@@ -24,57 +27,72 @@ function unlock() {
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
   } catch (e) { ctx = null; }
 }
+function dropContext(old) { if (ctx === old) ctx = null; old.close().catch(() => {}); }
 /* Nur bei einer echten Berührung: hier darf der Browser Ton freischalten */
 function gesture() {
   if (!S.sounds && !S.speech) return;
   if (!mic) session('playback');
+  if (stale && !talking) {                                    // iPad war aus oder die App im Hintergrund: alles frisch aufbauen
+    stale = false;
+    if (ctx) dropContext(ctx);
+    if (carrier) carrier.pause();
+    carrier = speaker = fxTrack = null;
+  }
   unlock();
-  if (!carrier) { carrier = player(true); spare = player(false); spare.play().catch(() => {}); }
+  if (!carrier) carrier = player(true);
+  // beide Tonspuren einmal per Berührung starten, danach dürfen sie auch im Rennen ohne Tippen spielen
+  if (!speaker) { speaker = player(false); speaker.play().catch(() => {}); }
+  if (!fxTrack) { fxTrack = player(false); fxTrack.play().catch(() => {}); }
+  renderFx();
   if (carrier.paused && !mic) carrier.play().catch(() => {});
-  if (ctx && ctx.state !== 'running') {                       // hängt der Ton, beim nächsten Tippen neu aufbauen
-    const old = ctx;
-    setTimeout(() => { if (ctx === old && old.state !== 'running') { ctx = null; old.close().catch(() => {}); } }, 1500);
+  if (ctx) {                                                  // steht die Uhr, ist der Tonkanal tot, auch wenn er "running" meldet
+    const old = ctx, t = old.currentTime;
+    setTimeout(() => { if (ctx === old && !document.hidden && old.currentTime === t) stale = true; }, 1200);
   }
 }
 for (const e of ['touchend', 'pointerup', 'click', 'keydown']) document.addEventListener(e, gesture, true);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (carrier) carrier.pause(); } else if (ctx) { unlock(); if (carrier && !mic) carrier.play().catch(() => {}); }
+  if (document.hidden) { stale = true; if (carrier) carrier.pause(); } else if (ctx) { unlock(); if (carrier && !mic) carrier.play().catch(() => {}); }
 });
+window.addEventListener('pageshow', (e) => { if (e.persisted) stale = true; });
 /* Fürs Mikrofon braucht das iPad einen anderen Modus */
 function micMode(on) { mic = on; if (on) { if (carrier) carrier.pause(); session('play-and-record'); } else { session('playback'); if (carrier) carrier.play().catch(() => {}); } }
-/* Ersatzweg ohne Web Audio: die Datei als normale Tonspur abspielen */
-function playSpare(file) {
-  return new Promise((done) => {
-    if (!spare) { done(false); return; }
-    spare.onended = () => done(true); spare.onerror = () => done(false);
-    spare.src = 'stimme/' + file + '.mp3';
-    spare.play().catch(() => done(false));
-    setTimeout(() => done(true), 7000);
-  });
-}
-const running = () => !!ctx && ctx.state === 'running';
+let out = null;                                 // Ziel, auf das die Effekte gerade geschrieben werden
 function tone(freq, at, len, type = 'square', vol = 0.16) {
-  const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+  const t = out.currentTime + at, o = out.createOscillator(), g = out.createGain();
   o.type = type; o.frequency.value = freq;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
   g.gain.setValueAtTime(vol, t + len * 0.6);
   g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  o.connect(g); g.connect(ctx.destination);
+  o.connect(g); g.connect(out.destination);
   o.start(t); o.stop(t + len + 0.02);
 }
 const FX = {
-  light: () => tone(440, 0, 0.22),
-  go: () => { tone(880, 0, 0.7); tone(1320, 0, 0.7, 'triangle'); },
   personal: () => { tone(880, 0, 0.1, 'triangle', 0.3); tone(1175, 0.1, 0.18, 'triangle', 0.3); },
   fastest: () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, i * 0.08, i === 3 ? 0.4 : 0.1, 'triangle', 0.35)),
   last: () => [0, 0.18, 0.36].forEach((t) => tone(1047, t, 0.12)),
   finish: () => [[523, 0, 0.14], [523, 0.16, 0.14], [523, 0.32, 0.14], [698, 0.48, 0.4], [880, 0.48, 0.4], [784, 0.92, 0.16], [1047, 1.1, 0.8], [698, 1.1, 0.8], [880, 1.1, 0.8]].forEach(([f, t, l]) => tone(f, t, l, 'square', 0.09)),
 };
+/* Effekte einmal vorab als Tonspur berechnen: laufen dann auch, wenn der Tonkanal stillsteht */
+const fxUrl = {};
+function renderFx() {
+  if (renderFx.done) return;
+  renderFx.done = true;
+  for (const k of Object.keys(FX)) try {
+    out = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 2.1 * RATE, RATE);
+    FX[k]();
+    out.startRendering().then((b) => { fxUrl[k] = wav(b.getChannelData(0), RATE); }).catch(() => {});
+  } catch (e) { /* dann nur über den Tonkanal */ }
+}
+let fxClock = -1;
 function play(name) {
   if (!S.sounds) return;
   unlock();
-  if (ctx) try { FX[name](); } catch (e) { /* ohne Ton weiter */ }
+  const alive = ctx && ctx.state === 'running' && ctx.currentTime !== fxClock;
+  if (ctx) fxClock = ctx.currentTime;
+  if (!alive && fxTrack && fxUrl[name]) { fxTrack.src = fxUrl[name]; fxTrack.play().catch(() => {}); return; }
+  if (ctx) try { out = ctx; FX[name](); } catch (e) { /* ohne Ton weiter */ }
 }
 /* Deutsche Stimmen, natürlichste zuerst. Die blechernen Eloquence-Stimmen (Eddy, Flo, Oma ...) landen hinten. */
 const ROBOT = /eloquence|\b(eddy|flo|grandma|grandpa|gro(ß|ss)mutter|gro(ß|ss)vater|oma|opa|reed|rocko|sandy|shelley)\b/i;
@@ -91,51 +109,73 @@ function voices() {
 }
 const quality = (v) => ['Premium', 'Erweitert'][score(v)] || (score(v) === 9 ? 'Roboter' : 'Standard');
 const voice = () => { const all = voices(); return all.find((v) => v.voiceURI === S.voice) || all[0]; };
-let run = 0, live = [], bus = null;
-/* Hall wie aus Streckenlautsprechern: drei kurze Echos, live gemischt und im Fahrerlager einstellbar */
-const HALL = { aus: 0, wenig: 0.45, mittel: 1, viel: 1.8 };
-function output() {
-  if (!bus || bus.context !== ctx) {
-    bus = ctx.createGain(); bus.connect(ctx.destination);
-    bus.taps = [[0.07, 0.22], [0.145, 0.14], [0.23, 0.08]].map(([t, level]) => {
-      const d = ctx.createDelay(0.5), g = ctx.createGain();
-      d.delayTime.value = t; bus.connect(d); d.connect(g); g.connect(ctx.destination);
-      return { g, level };
-    });
-  }
-  bus.taps.forEach((x) => { x.g.gain.value = x.level * (HALL[S.hall] ?? HALL.wenig); });
-  return bus;
-}
-/* Stille am Anfang und Ende (entsteht beim Komprimieren) überspringen */
-function edges(b) {
-  if (!b.cut) {
-    const d = b.getChannelData(0); let a = 0, z = d.length - 1;
-    while (a < z && Math.abs(d[a]) < 0.012) a++;
-    while (z > a && Math.abs(d[z]) < 0.012) z--;
-    const pad = Math.round(b.sampleRate * 0.008);
-    a = Math.max(0, a - pad); z = Math.min(d.length, z + pad);
-    b.cut = { from: a / b.sampleRate, len: Math.max(0.03, (z - a) / b.sampleRate) };
-  }
-  return b.cut;
-}
+let run = 0, live = null;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-/* Startet b genau zur Zeit at (Uhr des Audiosystems) und liefert, wann es endet */
-function schedule(b, at) {
-  const c = edges(b), t = Math.max(at, ctx.currentTime + 0.03), n = ctx.createBufferSource();
-  n.buffer = b; n.connect(output()); n.start(t, c.from, c.len);
-  live.push(n); n.onended = () => { live = live.filter((x) => x !== n); };
-  return t + c.len;
+/* MP3 -> Tondaten, unabhängig vom Tonkanal der Effekte */
+let decoder = null;
+function decode(bytes) {
+  decoder = decoder || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, RATE);
+  return decoder.decodeAudioData(bytes).then((b) => trim(b.getChannelData(0)));
 }
-function pcmBuffer(pcm) {
-  const b = ctx.createBuffer(1, pcm.length, Clips.RATE), d = b.getChannelData(0);
-  for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
-  return b;
+/* Stille am Anfang und Ende (entsteht beim Komprimieren) abschneiden */
+function trim(d) {
+  let a = 0, z = d.length - 1;
+  while (a < z && Math.abs(d[a]) < 0.012) a++;
+  while (z > a && Math.abs(d[z]) < 0.012) z--;
+  return d.slice(Math.max(0, a - 190), Math.min(d.length, z + 190));
 }
-async function fetchPart(p) {
-  if (p.text && !p.file) return null;
+/* Teile nahtlos aneinanderhängen und Hall wie aus Streckenlautsprechern dazumischen */
+const HALL = { aus: 0, wenig: 0.45, mittel: 1, viel: 1.8 };
+function mix(items) {
+  let n = 0;
+  for (const x of items) { x.at = n; n += x.data.length + Math.round((x.gap || 0.02) * RATE); }
+  const dry = new Float32Array(n + RATE * 0.3), h = HALL[S.hall] ?? HALL.wenig;
+  for (const x of items) dry.set(x.data, x.at);
+  if (!h) return dry;
+  const out = dry.slice();
+  for (const [t, level] of [[0.07, 0.22], [0.145, 0.14], [0.23, 0.08]]) { const d = Math.round(t * RATE); for (let i = d; i < out.length; i++) out[i] += dry[i - d] * level * h; }
+  return out;
+}
+/* Hauptweg: normale Tonspur, wie Musik. false = es kam wirklich nichts in Gang */
+function playTrack(data) {
+  return new Promise((done) => {
+    if (!speaker) { done(false); return; }
+    const el = speaker, url = wav(data, RATE), sec = data.length / RATE;
+    let over = false;
+    const end = (ok) => { if (over) return; over = true; el.onended = el.onerror = null; URL.revokeObjectURL(url); if (live === end) live = null; done(ok); };
+    live = end;
+    el.onended = () => end(true); el.onerror = () => end(false);
+    el.src = url;
+    el.play().catch(() => end(false));
+    setTimeout(() => { if (!over && !(el.currentTime > 0)) { el.pause(); end(false); } }, 1500);
+    setTimeout(() => end(true), sec * 1000 + 2500);
+  });
+}
+/* Ersatzweg: Tonkanal der Effekte */
+async function playChannel(data) {
   unlock();
-  if (!ctx) return null;
-  if (p.pcm) return pcmBuffer(p.pcm);
+  if (!ctx) return false;
+  const t = ctx.currentTime; await wait(200);
+  if (!ctx || ctx.state !== 'running' || ctx.currentTime === t) return false;
+  const b = ctx.createBuffer(1, data.length, RATE), n = ctx.createBufferSource();
+  b.getChannelData(0).set(data); n.buffer = b; n.connect(ctx.destination); n.start();
+  live = () => { try { n.stop(); } catch (e) { /* schon zu Ende */ } };
+  await wait(data.length / RATE * 1000);
+  return true;
+}
+function took(w) { way = w; if (S.racing) raceWay = w; }
+async function playData(data) {
+  const me = run;
+  if (await playTrack(data)) { took('Tonspur'); return true; }
+  if (me !== run) return true;
+  if (await playChannel(data)) { took('Effektkanal'); return true; }
+  took('gesperrt');
+  return false;
+}
+const fromPcm = (pcm) => Float32Array.from(pcm, (v) => v / 32768);
+async function fetchPart(p) {
+  if (p.pcm) return fromPcm(p.pcm);
+  if (!p.file) return null;
   try { return await Promise.race([Voice.load(p.file), new Promise((_, no) => setTimeout(no, 4000))]); } catch (e) { return null; }
 }
 function speak(text) {
@@ -164,37 +204,39 @@ function plan(text, parts) {
   return out;
 }
 function stop() {
-  run++; clearTimeout(say.timer); busy = 0;
-  live.forEach((n) => { try { n.stop(); } catch (e) { /* schon zu Ende */ } }); live = [];
-  if (spare) spare.pause();
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  run++; clearTimeout(say.timer); busy = 0; talking = false;
+  if (live) { if (speaker) speaker.pause(); live(true); live = null; }
+  if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
 }
 /* wichtig = laufende Ansage abbrechen; sonst entfällt die Ansage, wenn gerade gesprochen wird */
 function say(text, important, delay = 0, parts = null) {
   if (!S.speech) return false;
   if (!important && Date.now() < busy) return false;
-  if (important) stop();
+  stop();
   const me = ++run, list = plan(text, parts), loads = list.map(fetchPart);   // alles sofort laden
   busy = Date.now() + delay + 20000;
   say.timer = setTimeout(async () => {
-    let at = 0;                                                             // Ende des letzten Teils
-    for (let i = 0; i < list.length; i++) {
-      const b = await loads[i];
+    talking = true;
+    const got = await Promise.all(loads);
+    if (me !== run) return;
+    for (let i = 0; i < list.length;) {
+      const from = i, items = [];
+      while (i < list.length && got[i]) { items.push({ data: got[i], gap: list[i].gap }); i++; }
+      let words = '';
+      if (items.length && !(await playData(mix(items)))) {
+        if (me !== run) return;
+        if (S.onBlocked) S.onBlocked();
+        words = list.slice(from, i).map((p) => p.text || '').join(' ');
+      }
       if (me !== run) return;
-      if (!running()) { unlock(); await wait(250); if (me !== run) return; }
-      if (!running() && list[i].file && await playSpare(list[i].file)) { if (me !== run) return; continue; }
-      if (me !== run) return;
-      if (b && running()) { at = schedule(b, at) + (list[i].gap || 0.02); continue; }
-      if (ctx && at > ctx.currentTime) await wait((at - ctx.currentTime) * 1000);
-      if (me !== run) return;
-      await speak(list[i].text || '');
+      while (i < list.length && !got[i]) { words += ' ' + (list[i].text || ''); i++; }
+      if (words.trim()) { if (!items.length) took('Computerstimme'); await speak(words.trim()); }
       if (me !== run) return;
     }
-    if (ctx && at > ctx.currentTime) await wait((at - ctx.currentTime) * 1000);
-    if (me === run) busy = 0;
+    busy = 0; talking = false;
   }, Math.max(60, delay));
   return true;
 }
 if (window.speechSynthesis) speechSynthesis.getVoices();
-window.Sound = Object.assign(S, { play, say, hush: stop, voices, quality, playClip: (pcm) => { stop(); unlock(); if (ctx) schedule(pcmBuffer(pcm), 0); }, context: () => { unlock(); return ctx; }, micMode, status: () => (ctx ? ctx.state : 'aus') + ' · ' + (navigator.audioSession ? navigator.audioSession.type : 'ohne Tonmodus') + ' · ' + (carrier && !carrier.paused ? 'Tonspur an' : 'Tonspur aus') });
+window.Sound = Object.assign(S, { play, say, hush: stop, voices, quality, playClip: (pcm) => { stop(); playData(fromPcm(pcm)); }, decode, context: () => { unlock(); return ctx; }, micMode, status: () => 'Sprecher: ' + way + (raceWay ? ' (im Rennen: ' + raceWay + ')' : '') + ' · Effekte: ' + (ctx ? ctx.state : 'aus') + ' · ' + (navigator.audioSession ? navigator.audioSession.type : 'ohne Tonmodus') + ' · ' + (carrier && !carrier.paused ? 'Tonspur an' : 'Tonspur aus') });
 })();

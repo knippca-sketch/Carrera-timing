@@ -10,7 +10,7 @@ const slug = (n) => n.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').re
 function load(path) {
   if (!cache.has(path)) {
     const p = fetch('stimme/' + path + '.mp3').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-      .then((b) => Sound.context().decodeAudioData(b));
+      .then((b) => Sound.decode(b));
     p.catch(() => cache.delete(path));
     cache.set(path, p);
   }
